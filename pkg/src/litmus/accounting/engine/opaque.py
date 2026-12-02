@@ -29,6 +29,14 @@ REBATE = 'fee_rebate'
 PREFIX = 'position:opaque:'
 """The asset of an opaque compartment's position is this prefix and the compartment."""
 
+LOSS = 'loss'
+"""The label of the `expense` flow an outflow lost to theft, a hack or a scam books (transfer basis `loss`)."""
+
+
+def lost(leg: Leg) -> bool:
+  """Whether an unlinked transfer leg is an outflow lost to theft, a hack or a scam: its lots leave at cost as an exceptional loss."""
+  return leg.basis == 'loss' and leg.quantity < 0
+
 
 def position_asset(compartment: str) -> str:
   """The asset of an opaque compartment's position (policy 05 rule 14.1)."""
@@ -304,11 +312,37 @@ class Opaque(Debt):
     if moved < b.quantity:
       self.unbooked(src, a, f'only {moved} {asset} held in {a.compartment}')
 
+  def loss(self, event: Event, leg: Leg, value: Decimal):
+    """An outflow lost to theft, a hack or a scam: `value`, what it cost, is an `expense` flow labelled `loss` (an exceptional loss) where a boundary crossing would post to the external account."""
+    self.journal.add(
+      event,
+      'expense',
+      value,
+      compartment=leg.compartment,
+      asset=leg.asset,
+      label=LOSS,
+      ref=('flow', len(self.flows)),
+    )
+    self.flows.append(
+      Flow(
+        event=event.id,
+        time=event.time,
+        asset=leg.asset,
+        compartment=leg.compartment,
+        quantity=leg.quantity,
+        value=value,
+        kind='expense',
+        fee=False,
+        label=LOSS,
+      )
+    )
+
   def opaque_external(self, event: Event, leg: Leg):
     """
     An unlinked transfer into or out of an opaque compartment, across the books'
     boundary: in, the position's cost grows by the leg's market value (or its
-    cost when `carried`); out, a redemption at market value.
+    cost when `carried`); out, a redemption at market value, an exceptional
+    loss of that value when the outflow was lost to theft, a hack or a scam.
     """
     if leg.basis == 'unclassified' and leg.asset != self.fc:
       self.report(
@@ -328,9 +362,12 @@ class Opaque(Debt):
         self.gap(event, e)
         self.unbooked(event, leg, 'price gap')
         return
-    self.journal.add(
-      event, 'external', -value, compartment=leg.compartment, asset=leg.asset
-    )
+    if lost(leg):
+      self.loss(event, leg, -value)
+    else:
+      self.journal.add(
+        event, 'external', -value, compartment=leg.compartment, asset=leg.asset
+      )
     if leg.quantity > 0:
       self.enter(
         event,

@@ -72,7 +72,14 @@ How the engine treats a leg:
 """
 
 
-TransferBasis = Literal['unclassified', 'market', 'carried']
+TransferBasis = Literal['unclassified', 'market', 'carried', 'loss']
+"""
+How an unlinked `transfer` leg crosses the books' boundary (policy 05 rules 11 and 13):
+`unclassified` at market and reported, `market` a disposal or acquisition at market,
+`carried` at cost with no P&L, `loss` (outflows only) lost to theft, a hack or a scam:
+the lots leave at cost and that cost is an exceptional loss, an `expense` flow
+labelled `loss`. An inbound `loss` leg is booked as `market`.
+"""
 """
 How an unlinked transfer leg is booked (policy 05 rules 11 and 13.3):
 

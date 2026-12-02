@@ -12,7 +12,7 @@ from decimal import Decimal
 from litmus.accounting.engine.arithmetic import exact_sum
 from litmus.accounting.engine.checks import Linked, pairs, sides
 from litmus.accounting.engine.core import Finding
-from litmus.accounting.engine.opaque import Opaque
+from litmus.accounting.engine.opaque import Opaque, lost
 from litmus.accounting.engine.totals import EXACT
 from litmus.accounting.model import (
   Event,
@@ -61,13 +61,14 @@ class Transfers(Opaque):
   def external(self, event: Event, leg: Leg):
     """
     Book an unlinked transfer by its basis (policy 05 rules 13.2 to 13.4): at
-    market value, reported when unclassified; or at carried cost. The functional
-    currency needs no classification.
+    market value, reported when unclassified; at carried cost; or, lost, at
+    cost as an exceptional loss. The functional currency needs no
+    classification.
     """
     if leg.compartment in self.opaque:
       self.opaque_external(event, leg)
       return
-    if leg.basis == 'carried' and leg.asset != self.fc:
+    if (leg.basis == 'carried' or lost(leg)) and leg.asset != self.fc:
       self.carried(event, leg)
       return
     if leg.basis == 'unclassified' and leg.asset != self.fc:
@@ -85,16 +86,20 @@ class Transfers(Opaque):
       self.gap(event, e)
       self.unbooked(event, leg, 'price gap')
       return
-    self.journal.add(
-      event, 'external', -value, compartment=leg.compartment, asset=leg.asset
-    )
+    if lost(leg):
+      self.loss(event, leg, -value)
+    else:
+      self.journal.add(
+        event, 'external', -value, compartment=leg.compartment, asset=leg.asset
+      )
     self.book_leg(event, leg, value)
 
   def carried(self, event: Event, leg: Leg):
     """
     A boundary crossing at cost (rules 11.2.3 and 13.3.1): in, a lot opens at
     the leg's cost and acquisition time with no income; out, lots leave at cost
-    with no P&L. The external account takes the cost.
+    with no P&L. The external account takes the cost; an outflow lost to theft,
+    a hack or a scam books it as an exceptional loss instead (`loss`).
     """
     key = self.key(leg)
     scope = (leg.compartment, leg.asset)
@@ -109,9 +114,12 @@ class Transfers(Opaque):
     moved = exact_sum(quantity for _, quantity, _ in taken)
     cost = exact_sum(share for _, _, share in taken)
     self.journal.add(event, 'holding', -cost, compartment=key[0], asset=leg.asset)
-    self.journal.add(
-      event, 'external', cost, compartment=leg.compartment, asset=leg.asset
-    )
+    if lost(leg):
+      self.loss(event, leg, cost)
+    else:
+      self.journal.add(
+        event, 'external', cost, compartment=leg.compartment, asset=leg.asset
+      )
     self.scope_positions[scope] = EXACT.subtract(
       self.scope_positions.get(scope, Decimal(0)), moved
     )

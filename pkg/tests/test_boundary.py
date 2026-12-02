@@ -1,6 +1,8 @@
 """Unlinked transfers across the books' boundary: classified, unclassified and at carried cost."""
 
 from decimal import Decimal as D
+from dataclasses import replace
+
 import pytest
 from litmus.accounting import run, validate, FixedPricing
 from litmus.accounting.model import Leg, Result
@@ -182,3 +184,54 @@ def test_a_linked_transfer_ignores_its_basis():
   )
   assert codes(r) == [] and r.realized == ()
   assert [(l.compartment, l.cost) for l in r.lots] == [('B', D('3000'))]
+
+
+def test_a_loss_leaves_at_cost_as_an_exceptional_loss():
+  """Lost to theft, a hack or a scam: the lots leave at cost, nothing is realized, and that cost is an `expense` flow labelled `loss` (no `external` line, no exception)."""
+  # policy 05 rule 13.3.3
+  r = run(
+    [
+      event('buy', 1, leg('ETH', '1'), leg('EUR', '-3000')),
+      event('stolen', 2, transfer('-1', basis='loss')),
+    ],
+    policy=policy(),
+    pricing=PRICES,
+  )
+  assert codes(r) == [] and r.complete
+  assert r.lots == () and r.realized == ()
+  ((flow),) = r.flows
+  assert (flow.kind, flow.label, flow.value, flow.quantity) == (
+    'expense',
+    'loss',
+    D('3000'),
+    D('-1'),
+  )
+  stolen = [x for x in r.journal if x.event == 'stolen']
+  assert sorted((x.account, x.debit, x.credit) for x in stolen) == [
+    ('expense', D('3000'), D('0')),
+    ('holding', D('0'), D('3000')),
+  ]
+
+
+def test_a_loss_in_the_functional_currency_is_its_amount():
+  """A lost amount of the functional currency is an exceptional loss of that amount."""
+  r = run(
+    [
+      event('in', 1, leg('EUR', '500', tag='transfer')),
+      event('stolen', 2, replace(leg('EUR', '-200', tag='transfer'), basis='loss')),
+    ],
+    policy=policy(),
+    pricing=PRICES,
+  )
+  assert codes(r) == [] and r.complete
+  assert [(f.label, f.value) for f in r.flows] == [('loss', D('200'))]
+  assert not [x for x in r.journal if x.event == 'stolen' and x.account == 'external']
+
+
+def test_an_inbound_loss_leg_is_booked_at_market():
+  """`loss` only means something on an outflow: an inbound leg with it is an acquisition at market value."""
+  r = run(
+    [event('in', 1, transfer('1', basis='loss'))], policy=policy(), pricing=PRICES
+  )
+  assert codes(r) == [] and r.flows == ()
+  assert [l.cost for l in r.lots] == [D('3500')]
