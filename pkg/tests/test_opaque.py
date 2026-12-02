@@ -400,3 +400,19 @@ def test_a_compartment_not_declared_opaque_books_as_before():
   )
   assert result.complete, result.exceptions
   assert [(f.asset, f.value) for f in result.flows] == [('USDC', Decimal('5'))]
+
+
+def test_a_loss_out_of_an_opaque_compartment_is_an_exceptional_loss():
+  """Taken out of an opaque compartment by theft, a hack or a scam: a redemption at market value whose value is an `expense` flow labelled `loss`, not an `external` line."""
+  events = [
+    event('deposit', 1, replace(leg('USDC', '100', BOT, 'transfer'), basis='market')),
+    event('stolen', 2, replace(leg('USDC', '-100', BOT, 'transfer'), basis='loss')),
+  ]
+  result = run(events, policy=opaque(), pricing=FixedPricing({('USDC', 'EUR'): '1'}))
+  assert result.complete and not result.exceptions
+  assert [(f.label, f.value) for f in result.flows] == [('loss', Decimal('100'))]
+  assert not [
+    line
+    for line in result.journal
+    if line.event == 'stolen' and line.account == 'external'
+  ]

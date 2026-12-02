@@ -19,7 +19,7 @@ on the wire; timestamps are ISO 8601 and must carry a timezone.
 | `label` | str? | Free-form sub-classification for reporting (`funding`, `gas`, `realized_pnl`). On `borrow` and `repay` legs it describes the facility; `interest` on a `borrow` leg marks an accrual. |
 | `price` | Decimal? | `position` legs on `pnl` compartments only: the venue's fill price, in `settles_in` per unit. |
 | `settles_in` | str? | `position` legs on `pnl` compartments only (with `price`): the settlement asset. |
-| `basis` | `unclassified` \| `market` \| `carried` | Unlinked `transfer` legs only (below); default `unclassified`. |
+| `basis` | `unclassified` \| `market` \| `carried` \| `loss` | Unlinked `transfer` legs only (below); default `unclassified`. |
 | `cost` | Decimal? | Inbound `carried` transfers only (required there): the functional-currency cost the lot opens at. |
 | `acquired` | datetime? | Inbound `carried` transfers only: the lot's acquisition time; absent, the event's. |
 | `liability` | str? | `borrow` and `repay` legs only: the facility's liability compartment (the unit's counter-leg compartment). The liability is `(liability, asset)`; absent, the leg's own compartment. |
@@ -31,6 +31,7 @@ Tags:
    1. `unclassified` (default): at market value, plus an `unmatched_transfer` exception (rule 13.4);
    2. `market`: classified as not retained (a payment, sale, purchase or gift): a disposal or acquisition at market value, not reported (rule 13.3.2);
    3. `carried`: the asset stays the owner's outside the books (`ownership_retained`, rule 13.3.1) or is an unsolicited receipt at zero cost (rule 11.2.3): out, lots leave at cost with no P&L (what is not held is `unbooked`); in, a lot opens at `cost` and `acquired` with no income. The `external` journal account takes the cost.
+   4. `loss`: an outflow lost to theft, a hack or a scam (rule 13.3.3): the lots leave at cost with no P&L, as under `carried`, and that cost is an exceptional loss, an `expense` `Flow` labelled `loss`, instead of an `external` line. Out of an opaque compartment it is a redemption at market value whose value is that loss; in the functional currency, its amount. An inbound `loss` leg is booked as `market`.
 
    The functional currency carries no lots and is never reported, whatever its basis (rule 13.2).
 3. `income`: a positive inflow valued at market at event time; opens a lot at that value and emits a `Flow`.
