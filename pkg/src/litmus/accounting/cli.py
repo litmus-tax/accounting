@@ -97,6 +97,13 @@ def summary(result: Result) -> str:
       lines.append(
         f'  {l.id}: {l.quantity} {l.asset} @ {l.compartment}{facility} basis {l.cost} since {l.opened.date()}'
       )
+  if result.valued:
+    held = [r.carrying for r in result.open_rows]
+    assets = sum((c for c in held if c > 0), Decimal(0))
+    liabilities = -sum((c for c in held if c < 0), Decimal(0))
+    lines.append(
+      f'positions valued: {len(result.valued)}   carried by those open: assets {assets} {fc}, liabilities {liabilities} {fc}'
+    )
   lines.append(f'prices used: {len(result.prices)}   complete: {result.complete}')
   return '\n'.join([*lines, *exception_lines(result.exceptions)])
 
@@ -108,7 +115,7 @@ LedgerArg = Annotated[
   str,
   typer.Argument(
     metavar='LEDGER',
-    help='JSON file with "events", optional "links", "policy" and "prices".',
+    help='JSON file with "events", optional "links", "policy", "prices" and "valuations".',
   ),
 ]
 PolicyOpt = Annotated[
@@ -153,6 +160,7 @@ def run_(
       links=doc.links,
       policy=pol,
       pricing=TablePricing(doc.prices),
+      valuations=doc.valuations,
       strict=strict,
     )
   except PriceGap as e:
@@ -171,7 +179,9 @@ def validate_(
 ):
   """Check the ledger shape and structure without prices."""
   doc = load(ledger, policy, prices)
-  problems = validate(doc.events, doc.links)
+  problems = validate(
+    doc.events, doc.links, valuations=doc.valuations, policy=doc.policy
+  )
   if wants_json(ctx, json):
     typer.echo(codec.dump_exceptions(problems))
   else:

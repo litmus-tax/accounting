@@ -77,8 +77,9 @@ settlement asset:
 
 Result: income `45.00 EUR`, expenses `19.49 EUR` (`0.36 + 1.125 + 18`, rounded
 to the cent), one USDT pool of `1028.35` under average cost, no position lot,
-no unrealized. Year-end open positions on such a venue are the caller's
-problem, not the engine's; the engine only guarantees the cash reconciles.
+no unrealized. The engine only guarantees that the
+cash reconciles: it cannot measure a position it is never told about. Send the
+fills as `position` legs to value what is open at a year end (example 6).
 
 ## 4. Spot with capitalized fees under HIFO (`spot.json`)
 
@@ -118,6 +119,33 @@ The open-lot rows hold the liability at its carrying value, `18.00 EUR`: it is
 carried at cost until repaid, and its market value is
 portfolio's live layer.
 
+## 6. A perpetual at fair value, through a flip and its close (`fair_value.json`)
+
+`perp_valuation: fair_value` with two `valuations`, on a `notional` venue. 10,000
+USDC comes in at 0.90.
+
+| Date | Event | USDC/EUR | Settled lines | Fair value | Carried after |
+|---|---|---|---|---|---|
+| 10 Dec 2025 | Long 2 BTC at 60,000, fee 60 USDC | 0.90 | −54 | | 0 |
+| 20 Dec 2025 | Funding paid, 40 USDC | 0.90 | −36 | | 0 |
+| 31 Dec 2025 | Mark 65,000 | 0.92 | | +9,200 | 9,200 |
+| 15 Mar 2026 | Sell 1 at 63,000 | 0.91 | +2,730 | −4,600 | 4,600 |
+| 1 Jun 2026 | Funding received, 100 USDC | 0.90 | +90 | | 4,600 |
+| 10 Sep 2026 | Sell 3 at 58,000: closes 1, opens a short of 2 | 0.90 | −1,800 | −4,600 | 0 |
+| 31 Dec 2026 | Mark 59,000 | 0.93 | | −1,860 | −1,860 |
+| 10 Feb 2027 | Buy 2 at 57,000: closed | 0.94 | +1,880 | +1,860 | 0 |
+
+| Year | Settled only | Fair value lines | Books at fair value |
+|---|---|---|---|
+| 2025 | −90 | +9,200 | 9,110 |
+| 2026 | +1,020 | −11,060 | −10,040 |
+| 2027 | +1,880 | +1,860 | 3,740 |
+| Total | 2,810 | 0 | 2,810 |
+
+If the mark of 31 December 2026 were missing, the short would stay at 0, 2026
+would read −8,180, and `unvalued_position` would name it and leave the run
+incomplete.
+
 ## The worked examples of the guide and positions
 
 Every worked example of the [guide](guide.md) and [positions](positions.md) is an engine fixture in `pkg/tests/fixtures/policy05/`,
@@ -128,14 +156,14 @@ it checks, and states the figures of the page, rounded as shown there:
 | Key | Compared with |
 |---|---|
 | `complete` | `Result.complete` |
-| `realized`, `flows`, `moves`, `liabilities`, `lots`, `positions` | the result's rows, in order, on the keys each expected row names |
+| `realized`, `flows`, `moves`, `liabilities`, `lots`, `positions`, `valued` | the result's rows, in order, on the keys each expected row names |
 | `holdings` | open lots summed per `(compartment, asset)` |
 | `balances` | rows that must be among `Result.balances` |
 | `totals` | realized P&L, income and expenses summed from the rounded rows |
 | `journal` | every journal line of each event it mentions, in any order |
 | `open_rows` | rows that must be among `Result.open_rows`, on the keys each names |
 
-A case with `as_of` books only the events up to that instant, as a revision's
+A case with `as_of` books only the events and valuations up to that instant, as a revision's
 cut-off, so its `open_rows` are what is held at cost then.
 
 A case the engine cannot reproduce yet carries `xfail` naming its gap; the mark is

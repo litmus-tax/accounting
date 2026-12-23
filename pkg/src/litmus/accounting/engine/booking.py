@@ -7,9 +7,10 @@ from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 
-from litmus.accounting.engine.core import Core, Finding
+from litmus.accounting.engine.core import Finding
 from litmus.accounting.engine.perps import fills
 from litmus.accounting.engine.totals import EXACT
+from litmus.accounting.engine.valuations import Valuations
 from litmus.accounting.model import (
   Event,
   Flow,
@@ -19,7 +20,7 @@ from litmus.accounting.pricing import PriceGap
 from typing_extensions import Literal
 
 
-class Booking(Core):
+class Booking(Valuations):
   """Legs into lots, flows, trades and perpetual fills."""
 
   def book_leg(
@@ -219,7 +220,8 @@ class Booking(Core):
     Apply the event's perpetual fills to their open positions (policy 05 rule 8).
     Nothing is booked, except the P&L a reduction realizes on a `notional`
     compartment: `income` or `expense` in the settlement asset, label
-    `realized_pnl` (rule 8.2).
+    `realized_pnl` (rule 8.2); and, on either kind, the carrying amount the
+    reduction releases when the position was measured at fair value.
     """
     found, bad = fills(
       replace(
@@ -237,7 +239,8 @@ class Booking(Core):
           'fill convention or settlement asset differs from its position',
         )
         continue
-      pnl = self.perps.apply(fill, time=event.time, event=event.id)
+      reduction = self.perps.apply(fill, time=event.time, event=event.id)
+      pnl = reduction.pnl
       if fill.settlement == 'notional' and pnl:
         result = Leg(
           fill.settles_in,
@@ -247,3 +250,11 @@ class Booking(Core):
           label='realized_pnl',
         )
         self.flow(event, result, instrument=fill.leg.asset)
+      if reduction.released:
+        self.fair_value(
+          event,
+          -reduction.released,
+          compartment=fill.leg.compartment,
+          instrument=fill.leg.asset,
+          settles_in=fill.settles_in,
+        )

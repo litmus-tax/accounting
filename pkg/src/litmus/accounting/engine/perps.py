@@ -1,5 +1,6 @@
 """
-Open perpetual positions on a settled basis (policy 05 rule 8).
+Open perpetual positions on a settled basis (policy 05 rule 8), with the
+carrying amount fair value puts on top of it.
 
 A fill's `position` size leg changes an open position per `(compartment,
 instrument)`; the position books nothing. Its entry basis is kept in the
@@ -8,6 +9,11 @@ settlement asset: on `notional` compartments the fill price is the fill's
 policy's `perp_cost_method`; on `pnl` compartments the size leg carries the
 venue's fill price and the position is kept at average entry, while the venue's
 own `realized_pnl` legs are the booked result.
+
+A position's carrying amount is what valuations (`engine.valuations`) have
+booked on it so far, in the functional currency: zero until the first one. A
+reduction releases the share of it that the fill closes; nothing else here
+reads or changes it.
 """
 
 from dataclasses import dataclass
@@ -16,6 +22,7 @@ from decimal import Decimal
 from typing_extensions import Literal
 from litmus.accounting.model import CostMethod, Event, Leg, PerpPosition
 from litmus.accounting.engine.lots import LotBook
+from litmus.accounting.engine.totals import EXACT, ZERO
 
 Settlement = Literal['notional', 'pnl']
 """The compartment's settlement convention, as the fill's legs show it."""
@@ -32,6 +39,16 @@ class Fill:
   """Settlement-asset units per unit of the instrument."""
   settles_in: str
   settlement: Settlement
+
+
+@dataclass(frozen=True)
+class Reduction:
+  """What the reducing part of a fill settles; both zero when it only adds to the position."""
+
+  pnl: Decimal
+  """Realized P&L in settlement-asset units: proceeds minus the entry basis released."""
+  released: Decimal
+  """Carrying amount released, in the functional currency, signed like the carrying amount."""
 
 
 def fills(event: Event) -> tuple[list[Fill], list[tuple[Leg, str]]]:
@@ -86,6 +103,10 @@ class PositionBook:
       'pnl': LotBook('average', origins=False),
     }
     self.terms: dict[PositionKey, tuple[Settlement, str]] = {}
+    self.carrying: dict[PositionKey, Decimal] = {}
+    """Carrying amount per position, exact; no key while it is zero."""
+    self.carried = ZERO
+    """Sum of the carrying amounts, exact (the cost identity reads it)."""
 
   def conflict(self, fill: Fill) -> bool:
     """Whether the fill's convention or settlement asset differs from its position's."""
@@ -93,21 +114,38 @@ class PositionBook:
     known = self.terms.get(key)
     return known is not None and known != (fill.settlement, fill.settles_in)
 
-  def apply(self, fill: Fill, *, time: datetime, event: str) -> Decimal:
-    """
-    Apply a fill to its position.
+  def carry(self, key: PositionKey, change: Decimal):
+    """Change a position's carrying amount by `change`, exactly."""
+    amount = EXACT.add(self.carrying.get(key, ZERO), change)
+    if amount:
+      self.carrying[key] = amount
+    else:
+      self.carrying.pop(key, None)
+    self.carried = EXACT.add(self.carried, change)
 
-    Returns:
-      The P&L realized by the part of the fill that reduces the position, in
-      settlement-asset units: `proceeds - entry basis released`. Zero when the
-      fill only adds to the position.
+  def release(self, key: PositionKey, *, before: Decimal, after: Decimal) -> Decimal:
     """
+    Release the carrying amount of the part of a position that a fill closed, as
+    its size went from `before` to `after`: all of it when the position closed or
+    changed side, else in proportion to the size closed.
+    """
+    amount = self.carrying.get(key, ZERO)
+    if not amount:
+      return ZERO
+    whole = after == 0 or (after > 0) != (before > 0)
+    released = amount if whole else amount * (before - after) / before
+    self.carry(key, -released)
+    return released
+
+  def apply(self, fill: Fill, *, time: datetime, event: str) -> Reduction:
+    """Apply a fill to its position and return what its reducing part settles."""
     key = (fill.leg.compartment, fill.leg.asset)
     self.terms[key] = (fill.settlement, fill.settles_in)
+    before = self.books[fill.settlement].position(key)
     quantity = fill.leg.quantity
     value = quantity * fill.price
     applied = self.books[fill.settlement].apply(
-      (fill.leg.compartment, fill.leg.asset),
+      key,
       quantity=quantity,
       value=value,
       time=time,
@@ -115,9 +153,12 @@ class PositionBook:
     )
     closed = applied.closed
     if closed.quantity == 0:
-      return Decimal(0)
+      return Reduction(ZERO, ZERO)
     proceeds = -value * closed.quantity / quantity
-    return proceeds - closed.cost
+    return Reduction(
+      pnl=proceeds - closed.cost,
+      released=self.release(key, before=before, after=applied.position),
+    )
 
   def open_positions(self) -> list[PerpPosition]:
     """Every open position, by compartment then instrument."""

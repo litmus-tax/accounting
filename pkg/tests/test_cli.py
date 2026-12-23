@@ -125,7 +125,9 @@ def test_schema_verbs(tmp_path, capsys):
   assert 'stale' in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('name', ['perp', 'spot', 'bridge', 'pnl_settled', 'loan'])
+@pytest.mark.parametrize(
+  'name', ['perp', 'spot', 'bridge', 'pnl_settled', 'loan', 'fair_value']
+)
 def test_examples_validate(name):
   """Every example ledger is well formed."""
   assert main(['validate', str(EXAMPLES / f'{name}.json')]) == 0

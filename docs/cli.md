@@ -18,7 +18,7 @@ wins). `-h` and `--help` both work.
 2. `validate`: parses the ledger against the model and runs the structural checks that need no prices (duplicate ids, invalid legs, naive timestamps, links to unknown events, links that do not conserve quantity, events in more than one link). Prints `valid` or the problems; `--json` prints the exceptions list.
 3. `schema`: prints one schema (default `ledger`), or writes both into `--out DIR`, or with `--check DIR` fails when the files there differ from what the code generates.
 
-There is no `value` verb since 0.12: the engine values nothing at market (policy 05 rule 1.5).
+There is no `value` verb since 0.12: the engine values nothing at market (policy 05 rule 1.5), except open perpetual positions at the ledger's `valuations` under `perp_valuation: fair_value` ([policy.md](policy.md#perpetuals-at-fair-value)).
 
 ## Ledger file
 
@@ -31,11 +31,11 @@ There is no `value` verb since 0.12: the engine values nothing at market (policy
 }
 ```
 
-`policy` and `prices` may be omitted from the file and given with `--policy` and `--prices`. `prices` holds the prices the events need: a row prices its own UTC day from its time on, and a day without one is a gap (nothing carries forward). Decimals are strings (numbers are accepted); timestamps are ISO 8601 with a timezone.
+`policy` and `prices` may be omitted from the file and given with `--policy` and `--prices`. `prices` holds the prices the events need: a row prices its own UTC day from its time on, and a day without one is a gap (nothing carries forward). `valuations`, optional and only under `perp_valuation: fair_value`, lists the instants open perpetual positions are measured at, with their marks ([model.md](model.md#valuation-and-mark)). Decimals are strings (numbers are accepted); timestamps are ISO 8601 with a timezone.
 
 ## JSON shapes
 
-- `run --json`: `Result` per `accounting schema result`: `{policy, lots[], liabilities[], realized[], flows[], moves[], balances[], prices[], exceptions[], complete, rollovers[], positions[], journal[], open_rows[], schema_version}`.
+- `run --json`: `Result` per `accounting schema result`: `{policy, lots[], liabilities[], realized[], flows[], moves[], balances[], prices[], exceptions[], complete, rollovers[], positions[], journal[], open_rows[], valued[], schema_version}`.
 - `validate --json`: a list of `ExceptionItem` `{code, event, message, detail}`.
 - `schema --check DIR --json`: `[]` when up to date.
 

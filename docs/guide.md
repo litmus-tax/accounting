@@ -18,7 +18,7 @@ This page teaches double-entry bookkeeping as Litmus applies it. It is written f
    2. A **credit** does the opposite.
    3. Why two words instead of plus and minus: so that one rule, "debits equal credits", checks every kind of account at once.
 4. **Why every movement balances.** Value does not appear or vanish; it moves. Buying 1 ETH for 3,000 USD takes 3,000 out of one account (credit USD) and puts 3,000 into another (debit ETH). If an entry's debits and credits differ, something was lost or invented, and the entry is wrong. That check, applied to every entry, is double entry's whole point.
-5. **Cost, not market value.** Assets are carried at what they cost. When the price of ETH moves, nothing is booked: the difference between cost and today's value is **unrealized** P&L, a measurement, not an entry. When you sell, the difference between what you got and what the sold coins cost is **realized** P&L, and that is an entry (income or expense).
+5. **Cost, not market value.** Assets are carried at what they cost (open perpetuals can be an exception, §4.8). When the price of ETH moves, nothing is booked: the difference between cost and today's value is **unrealized** P&L, a measurement, not an entry. When you sell, the difference between what you got and what the sold coins cost is **realized** P&L, and that is an entry (income or expense).
 6. **The ledger vs. the books.**
    1. The **ledger** is what happened, in quantities: +1 ETH here, −3,000 USD there. In Litmus that is the units' records, and their legs sum to balances that verification checks against the source.
    2. The **books** are the same history valued in one currency under one set of choices (which coins a sale used, whether fees raise cost), with income and expenses recognised. The ledger is fact; the books are fact plus policy.
@@ -41,7 +41,7 @@ This page teaches double-entry bookkeeping as Litmus applies it. It is written f
 6. **Fees.** A fee is an expense at its market value. If you paid it in a coin (a withdrawal fee in ETH, gas), you also disposed of that coin, so its lots are consumed and a small gain or loss is realized. Under the `capitalize` option, a fee on a trade instead raises the cost of what you bought, or lowers the proceeds of what you sold.
 7. **Income.** Staking rewards (`yield`), airdrops and program rewards (`bonus`) and funding received are income at market value when received. The received coins open a lot at that value, so a later sale only realizes the change since receipt.
 8. **Funding and perpetuals.**
-   1. The books treat every perpetual **on a settled basis**: its result is booked only when the position is reduced or closed, as income in the settlement asset. While it is open, it is an **open position**: tracked for its entry and valued at the mark for the P&L chart, but not booked.
+   1. The books treat every perpetual **on a settled basis**: its result is booked only when the position is reduced or closed, as income in the settlement asset. While it is open, it is an **open position**: tracked for its entry and valued at the mark for the P&L chart, but not booked. A portfolio can choose to also book open positions at fair value at each year end (`perp_valuation: fair_value`, §4.8).
    2. On exchanges that settle futures by P&L (**pnl** settlement), the venue computes the result, by average entry, and pays it; that payment is what is booked.
    3. On Hyperliquid and dYdX (**notional** settlement), a fill moves the venue's cash by the full notional, but no P&L is paid. The engine computes the result itself, by average entry by default (`perp_cost_method`).
    4. Funding is income or expense either way.
@@ -151,7 +151,7 @@ A Hyperliquid perp compartment (`settlement: notional`) holds 10,000 USDC. On a 
 
    The venue's ledger now shows USDC at −50,030. That is its **notional basis**, which the unit serves and verification checks. The books show the **settled** cash, 9,970, which is also what the venue's own interface calls your balance.
 2. **Funding: pay 10 USDC.** Debit Expenses: funding 10; credit USDC 10.
-3. **Mark at 61,000 (valuation, no entry).** The open position is worth 1,000 more than its entry: unrealized P&L 1,000. Equity is 9,960 + 1,000 = 10,960.
+3. **Mark at 61,000 (valuation, no entry; at a year end under `fair_value` it is one, §4.8).** The open position is worth 1,000 more than its entry: unrealized P&L 1,000. Equity is 9,960 + 1,000 = 10,960.
 4. **Close: sell 1 BTC-PERP at 62,000, fee 31.** The fill closes the open position. The engine computes realized P&L in USDC, (62,000 − 60,000) × 1 = 2,000, and books it:
 
    | Account | Debit | Credit |
@@ -185,7 +185,7 @@ A Binance USDⓈ-M futures compartment (`settlement: pnl`) holds 10,000 USDT. He
 
    End: 11,941.20 USDT. Net: 2,000 − 24 − 10 − 24.80 = 1,941.20.
 
-Compare with 4.2: the books treat both venues alike. Results are booked only when a position is reduced or closed; while it is open, the P&L chart values the position at the mark. The one difference is who computes the result: the engine on a notional venue (under `perp_cost_method`), the venue itself here, by average entry.
+Compare with 4.2: the books treat both venues alike. Results are booked only when a position is reduced or closed (year ends under `fair_value` apart, §4.8); while it is open, the P&L chart values the position at the mark. The one difference is who computes the result: the engine on a notional venue (under `perp_cost_method`), the venue itself here, by average entry.
 
 ### 4.4 A liquidity pool
 
@@ -316,6 +316,53 @@ Its cost identity holds after every event with no price: 4,500.00 + 1,800.00 = 6
 2. **Cross-check at `as_of`:** the books' total P&L, 300.00 realized + 750.00 per-holding unrealized = 1,050.00, equals the live MTM P&L. A record the books did not book would show as a difference here, served as a warning and never folded into unrealized P&L.
 3. If the 3 March close were later corrected to 3,480, the live layer would recompute: NAV 7,020.00, MTM P&L +1,020.00, and, reading the same revision, unrealized +720.00 (per holding: 5,220.00 − 4,500.00). The revision itself does not change: realized 300.00 and the open lots' 6,300.00 are sealed and replay exactly.
 4. Per-holding unrealized P&L on 2 or 3 March is not served: it would need the open lots of those days, which is left to a later analytics pass.
+5. A perpetual measured at fair value (§4.8) has already booked part of its value, so its unrealized P&L is its value less its carrying amount: zero at the year end itself, and the change since then afterwards.
+
+### 4.8 Perpetuals at fair value
+
+A EUR book with `perp_valuation: fair_value`, two venues and a year end on 31 December. USDC is worth 0.90 EUR in 2026 and 0.95 on every 2027 date.
+
+**2026**
+
+1. 9,000 EUR comes in and buys 10,000 USDC.
+2. Hyperliquid (a notional venue): long 1 BTC at 60,000. An exchange that settles by P&L: short 10 ETH at 3,000. Fees 40 USDC, 36 EUR.
+3. **31 December,** marks 62,000 and 3,100. Each open position is measured, and the change since what it carried is booked:
+
+   | Position | Value in USDC | Carried before | Booked | Carried after |
+   |---|---|---|---|---|
+   | BTC long | 1 × 62,000 − 60,000 = +2,000 | 0 | +1,800 | 1,800, an asset |
+   | ETH short | −10 × 3,100 + 30,000 = −1,000 | 0 | −900 | −900, a liability |
+
+   | Account | Debit | Credit |
+   |---|---|---|
+   | Open positions: hl · BTC | 1,800.00 | |
+   | Income: fair value | | 1,800.00 |
+   | Expenses: fair value | 900.00 | |
+   | Open positions: exchange · ETH | | 900.00 |
+
+The result of 2026 is −36 + 1,800 − 900 = **864** (settled only: −36). USDC 8,964 + the BTC position 1,800 = the ETH position 900 + contributions 9,000 + the result 864.
+
+**2027**
+
+1. **10 February:** the ETH short closes at 2,950. The venue pays 500 USDC, 475 EUR, as always. The position no longer exists, so the −900 it carried goes back: +900.
+2. **1 March:** 0.4 of the 1 BTC is sold at 64,000. It settles 1,600 USDC, 1,520 EUR, and gives back 40% of what the position carried: −720. The rest carries 1,080.
+3. Fees 20 USDC, 19 EUR, with a gain of 1 on the USDC spent (bought at 0.90).
+4. **31 December,** mark 59,000: 0.6 × (59,000 − 60,000) = −600 USDC = −570. Booked: −570 − 1,080 = −1,650. The asset has become a liability.
+
+| Result of 2027 | EUR |
+|---|---|
+| Settled perp results (475 + 1,520) | 1,995 |
+| Fair value (900 − 720 − 1,650) | −1,470 |
+| Fees and the USDC gain | −18 |
+| **Total** (settled only: 1,977) | **507** |
+
+Three checks that always hold:
+
+1. The year's fair value lines are the change in what the positions carry: −570 − (1,800 − 900) = −1,470.
+2. Over both years the books at fair value show 1,371 and the settled ones 1,941. The difference, −570, is what is still open.
+3. Once a position is closed, its fair value lines add up to zero. [examples.md](examples.md) follows one through a flip and its close.
+
+Why not reverse everything on 1 January? It would book the same yearly total through many more lines, and every position's January would show a result nobody made.
 
 ## 5. Where you see it
 

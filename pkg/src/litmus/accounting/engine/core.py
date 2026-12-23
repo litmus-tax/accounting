@@ -26,6 +26,7 @@ from litmus.accounting.model import (
   Policy,
   Realized,
   RolloverRecord,
+  ValuedPosition,
 )
 from litmus.accounting.pricing import PriceGap, Pricing, Valuer
 
@@ -89,6 +90,7 @@ class Core:
     self.flows: list[Flow] = []
     self.moves: list[Move] = []
     self.rollovers: list[RolloverRecord] = []
+    self.valued: list[ValuedPosition] = []
     self.scope_positions: dict[tuple[str, str], Decimal] = {}
     self.notional_scopes = {
       (scope.compartment, scope.asset) for scope in policy.notional_scopes

@@ -14,7 +14,8 @@ The result rows restate the journal: a disposal's cost, its P&L and a flow's
 value are their lines, and a disposal's proceeds are its cost plus its P&L, so
 P&L = proceeds − cost holds on every rounded row and a disposal at cost shows
 no P&L. The open-lot
-rows are the journal's balances, so what is held at cost is the sum of the rows
+rows are the journal's balances (a position's carrying amount included), so
+what is held at cost is the sum of the rows
 that built it and the cost identity holds on the rounded books (rule 39.5.1),
 with the journal's `rounding` account holding each event's residue.
 """
@@ -32,6 +33,7 @@ from litmus.accounting.model import (
   OpenRow,
   Realized,
   Result,
+  ValuedPosition,
 )
 
 Stream = tuple[str, str | None, str | None, str | None]
@@ -110,7 +112,15 @@ def round_result(
   gains: dict[int, Decimal] = {}
   flows: dict[int, Decimal] = {}
   moves: dict[int, Decimal] = {}
+  valued: dict[int, tuple[Decimal, Decimal]] = {}
+  carried: dict[tuple[str | None, str | None], Decimal] = {}
   for line, amount in zip(lines, amounts):
+    if line.account == 'position':
+      position = (line.compartment, line.asset)
+      carried[position] = carried.get(position, ZERO) + amount
+      if line.ref is not None:
+        valued[line.ref[1]] = (amount, carried[position])
+      continue
     if line.ref is None:
       continue
     kind, index = line.ref
@@ -157,6 +167,9 @@ def round_result(
     open_rows=tuple(
       round_open_row(row, balances, minor_unit) for row in result.open_rows
     ),
+    valued=tuple(
+      round_valued(row, *valued[index]) for index, row in enumerate(result.valued)
+    ),
   )
 
 
@@ -170,16 +183,26 @@ def round_move(move: Move, cost: Decimal | None, minor_unit: int) -> Move:
   return replace(move, cost=money(move.cost, minor_unit) if cost is None else cost)
 
 
+def round_valued(
+  row: ValuedPosition, change: Decimal, carrying: Decimal
+) -> ValuedPosition:
+  """A valued position at its line's rounded change and its account's rounded balance after it."""
+  return replace(row, before=carrying - change, change=change, carrying=carrying)
+
+
 def round_open_row(
   row: OpenRow, balances: dict[Stream, Decimal], minor_unit: int
 ) -> OpenRow:
   """
   An open-lot row at its journal balance: a holding's or opaque position's
-  rounded `holding` balance, a liability's rounded carrying value. A position's
-  entry basis is in its settlement asset and is not money.
+  rounded `holding` balance, a liability's rounded carrying value, a position's
+  rounded carrying amount. A position's entry basis is in its settlement asset
+  and is not money.
   """
   if row.kind == 'position':
-    return row
+    balance = balances.get(('position', row.compartment, row.asset, None))
+    carrying = money(row.carrying, minor_unit) if balance is None else balance
+    return replace(row, carrying=carrying)
   if row.kind == 'liability':
     balance = balances.get(('liability', row.compartment, row.asset, None))
     cost = money(row.cost, minor_unit) if balance is None else -balance

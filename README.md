@@ -5,10 +5,11 @@ into events, links between events, a policy, and a caller-implemented price
 source. Output: open lots, open liabilities, open perpetual positions, realized
 PnL, income and expense flows, internal moves, a balanced double-entry journal,
 the open-lot rows at the end of the run (what is held at cost at its `as_of`),
-every price used, and an exceptions report. It values nothing at market: it asks
-for a price only where an event needs a value, and checks its books with the
-cost identity, which needs no price (policy 05 rules 1.5 and 39.5.1). No venue
-concepts, no database, no fetching.
+every price used, and an exceptions report. It values nothing at market but open
+perpetual positions, and those only when the policy says so and at the instants and
+marks the caller gives (`perp_valuation`): it asks for a price only where an event
+needs a value, and checks its books with the cost identity, which needs no price
+(policy 05 rules 1.5 and 39.5.1). No venue concepts, no database, no fetching.
 
 Distribution `litmus-accounting`, import `litmus.accounting`. Python 3.11+.
 Licensed under the MIT license.
@@ -114,7 +115,9 @@ caller supplies the cash list, the fiat list, income vs expense by sign, the
 `fee` flag, globally unique event ids, perpetual fills as `position` size legs
 (with their `notional` cash leg, or the venue's price on `pnl` venues), and the
 compartment granularity. A perpetual fill books nothing but the P&L its
-reduction realizes on a `notional` compartment (policy 05 rule 8). A compartment
+reduction realizes on a `notional` compartment (policy 05 rule 8), and, under
+`perp_valuation: fair_value`, the carrying amount it gives back
+([docs/policy.md](docs/policy.md#perpetuals-at-fair-value)). A compartment
 in `Policy.opaque_compartments` is one position by value (policy 05 rule 14):
 coins moved in carry their basis into it, coins taken out are a redemption at
 market value that releases cost up to that value, the excess is `performance`
@@ -134,7 +137,7 @@ accounting validate examples/rollover.json --json
 
 The synthetic rollover example carries €1000 into a receipt and pending claim,
 then realizes €300 on €1300 settlement, without a receipt price. New callers pin
-`schema_version: "0.13"`; generated schemas reject unknown JSON fields. Result
+`schema_version: "0.14"`; generated schemas reject unknown JSON fields. Result
 schema versions and their consumer impact are listed in
 [docs/migration.md](docs/migration.md).
 
