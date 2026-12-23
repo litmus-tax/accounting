@@ -1,0 +1,481 @@
+{
+ "example": "guide \u00a74.8: perpetuals at fair value, two venues, a partial close and a value that crosses zero",
+ "ledger": {
+  "events": [
+   {
+    "id": "deposit",
+    "time": "2026-10-01T09:00:00Z",
+    "legs": [
+     {
+      "asset": "EUR",
+      "quantity": "9000",
+      "compartment": "bank",
+      "tag": "transfer"
+     }
+    ],
+    "description": "9,000 EUR put in"
+   },
+   {
+    "id": "buy-usdc",
+    "time": "2026-10-01T10:00:00Z",
+    "legs": [
+     {
+      "asset": "EUR",
+      "quantity": "-9000",
+      "compartment": "bank",
+      "tag": "trade"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "6000",
+      "compartment": "hl:perp",
+      "tag": "trade"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "4000",
+      "compartment": "cex:perp",
+      "tag": "trade"
+     }
+    ]
+   },
+   {
+    "id": "a-open",
+    "time": "2026-11-02T12:00:00Z",
+    "legs": [
+     {
+      "asset": "BTC-PERP",
+      "quantity": "1",
+      "compartment": "hl:perp",
+      "tag": "position"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "-60000",
+      "compartment": "hl:perp",
+      "tag": "notional"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "-30",
+      "compartment": "hl:perp",
+      "tag": "expense",
+      "fee": true,
+      "label": "fee"
+     }
+    ]
+   },
+   {
+    "id": "b-open",
+    "time": "2026-11-03T12:00:00Z",
+    "legs": [
+     {
+      "asset": "ETH-PERP",
+      "quantity": "-10",
+      "compartment": "cex:perp",
+      "tag": "position",
+      "price": "3000",
+      "settles_in": "USDC"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "-10",
+      "compartment": "cex:perp",
+      "tag": "expense",
+      "fee": true,
+      "label": "fee"
+     }
+    ]
+   },
+   {
+    "id": "b-close",
+    "time": "2027-02-10T12:00:00Z",
+    "legs": [
+     {
+      "asset": "ETH-PERP",
+      "quantity": "10",
+      "compartment": "cex:perp",
+      "tag": "position",
+      "price": "2950",
+      "settles_in": "USDC"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "500",
+      "compartment": "cex:perp",
+      "tag": "income",
+      "label": "realized_pnl"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "-10",
+      "compartment": "cex:perp",
+      "tag": "expense",
+      "fee": true,
+      "label": "fee"
+     }
+    ]
+   },
+   {
+    "id": "a-reduce",
+    "time": "2027-03-01T12:00:00Z",
+    "legs": [
+     {
+      "asset": "BTC-PERP",
+      "quantity": "-0.4",
+      "compartment": "hl:perp",
+      "tag": "position"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "25600",
+      "compartment": "hl:perp",
+      "tag": "notional"
+     },
+     {
+      "asset": "USDC",
+      "quantity": "-10",
+      "compartment": "hl:perp",
+      "tag": "expense",
+      "fee": true,
+      "label": "fee"
+     }
+    ]
+   }
+  ],
+  "policy": {
+   "cost_method": "fifo",
+   "lot_scope": "global",
+   "functional_currency": "EUR",
+   "cash": [
+    "USDC"
+   ],
+   "minor_unit": 2,
+   "perp_valuation": "fair_value"
+  },
+  "prices": [
+   {
+    "asset": "USDC",
+    "quote": "EUR",
+    "time": "2026-10-01T00:00:00Z",
+    "source": "market",
+    "price": "0.90"
+   },
+   {
+    "asset": "USDC",
+    "quote": "EUR",
+    "time": "2026-11-02T00:00:00Z",
+    "source": "market",
+    "price": "0.90"
+   },
+   {
+    "asset": "USDC",
+    "quote": "EUR",
+    "time": "2026-11-03T00:00:00Z",
+    "source": "market",
+    "price": "0.90"
+   },
+   {
+    "asset": "USDC",
+    "quote": "EUR",
+    "time": "2027-02-10T00:00:00Z",
+    "source": "market",
+    "price": "0.95"
+   },
+   {
+    "asset": "USDC",
+    "quote": "EUR",
+    "time": "2027-03-01T00:00:00Z",
+    "source": "market",
+    "price": "0.95"
+   }
+  ],
+  "valuations": [
+   {
+    "id": "valuation:2026-12-31",
+    "time": "2026-12-31T22:59:59.999Z",
+    "marks": [
+     {
+      "instrument": "BTC-PERP",
+      "settles_in": "USDC",
+      "price": "62000",
+      "rate": "0.90",
+      "source": "underlying"
+     },
+     {
+      "instrument": "ETH-PERP",
+      "settles_in": "USDC",
+      "price": "3100",
+      "rate": "0.90",
+      "source": "underlying"
+     }
+    ]
+   },
+   {
+    "id": "valuation:2027-12-31",
+    "time": "2027-12-31T22:59:59.999Z",
+    "marks": [
+     {
+      "instrument": "BTC-PERP",
+      "settles_in": "USDC",
+      "price": "59000",
+      "rate": "0.95",
+      "source": "underlying"
+     }
+    ]
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "year-1",
+   "rules": [
+    "docs/policy.md: perpetuals at fair value"
+   ],
+   "as_of": "2026-12-31T22:59:59.999Z",
+   "expected": {
+    "complete": true,
+    "flows": [
+     {
+      "event": "a-open",
+      "kind": "expense",
+      "label": "fee",
+      "value": "27.00"
+     },
+     {
+      "event": "b-open",
+      "kind": "expense",
+      "label": "fee",
+      "value": "9.00"
+     },
+     {
+      "event": "valuation:2026-12-31",
+      "kind": "expense",
+      "label": "fair_value",
+      "instrument": "ETH-PERP",
+      "asset": "USDC",
+      "quantity": "0",
+      "value": "900.00"
+     },
+     {
+      "event": "valuation:2026-12-31",
+      "kind": "income",
+      "label": "fair_value",
+      "instrument": "BTC-PERP",
+      "asset": "USDC",
+      "quantity": "0",
+      "value": "1800.00"
+     }
+    ],
+    "totals": {
+     "realized": "0",
+     "income": "1800.00",
+     "expenses": "936.00"
+    },
+    "valued": [
+     {
+      "event": "valuation:2026-12-31",
+      "compartment": "cex:perp",
+      "instrument": "ETH-PERP",
+      "size": "-10",
+      "entry": "-30000",
+      "mark": "3100",
+      "rate": "0.90",
+      "before": "0",
+      "change": "-900.00",
+      "carrying": "-900.00"
+     },
+     {
+      "event": "valuation:2026-12-31",
+      "compartment": "hl:perp",
+      "instrument": "BTC-PERP",
+      "size": "1",
+      "entry": "60000",
+      "mark": "62000",
+      "rate": "0.90",
+      "before": "0",
+      "change": "1800.00",
+      "carrying": "1800.00"
+     }
+    ],
+    "open_rows": [
+     {
+      "kind": "holding",
+      "compartment": null,
+      "asset": "USDC",
+      "quantity": "9960",
+      "cost": "8964.00"
+     },
+     {
+      "kind": "position",
+      "compartment": "hl:perp",
+      "asset": "BTC-PERP",
+      "quantity": "1",
+      "cost": "60000",
+      "carrying": "1800.00"
+     },
+     {
+      "kind": "position",
+      "compartment": "cex:perp",
+      "asset": "ETH-PERP",
+      "quantity": "-10",
+      "cost": "-30000",
+      "carrying": "-900.00"
+     }
+    ],
+    "journal": [
+     {
+      "event": "valuation:2026-12-31",
+      "account": "position",
+      "compartment": "hl:perp",
+      "asset": "BTC-PERP",
+      "label": null,
+      "debit": "1800.00",
+      "credit": "0"
+     },
+     {
+      "event": "valuation:2026-12-31",
+      "account": "income",
+      "compartment": "hl:perp",
+      "asset": "USDC",
+      "label": "fair_value",
+      "debit": "0",
+      "credit": "1800.00"
+     },
+     {
+      "event": "valuation:2026-12-31",
+      "account": "position",
+      "compartment": "cex:perp",
+      "asset": "ETH-PERP",
+      "label": null,
+      "debit": "0",
+      "credit": "900.00"
+     },
+     {
+      "event": "valuation:2026-12-31",
+      "account": "expense",
+      "compartment": "cex:perp",
+      "asset": "USDC",
+      "label": "fair_value",
+      "debit": "900.00",
+      "credit": "0"
+     }
+    ]
+   }
+  },
+  {
+   "name": "two-years",
+   "rules": [
+    "docs/policy.md: perpetuals at fair value"
+   ],
+   "expected": {
+    "complete": true,
+    "flows": [
+     {
+      "event": "a-open",
+      "kind": "expense",
+      "label": "fee",
+      "value": "27.00"
+     },
+     {
+      "event": "b-open",
+      "kind": "expense",
+      "label": "fee",
+      "value": "9.00"
+     },
+     {
+      "event": "valuation:2026-12-31",
+      "kind": "expense",
+      "label": "fair_value",
+      "instrument": "ETH-PERP",
+      "asset": "USDC",
+      "quantity": "0",
+      "value": "900.00"
+     },
+     {
+      "event": "valuation:2026-12-31",
+      "kind": "income",
+      "label": "fair_value",
+      "instrument": "BTC-PERP",
+      "asset": "USDC",
+      "quantity": "0",
+      "value": "1800.00"
+     },
+     {
+      "event": "b-close",
+      "kind": "income",
+      "label": "fair_value",
+      "instrument": "ETH-PERP",
+      "asset": "USDC",
+      "quantity": "0",
+      "value": "900.00"
+     },
+     {
+      "event": "b-close",
+      "kind": "income",
+      "label": "realized_pnl",
+      "value": "475.00"
+     },
+     {
+      "event": "b-close",
+      "kind": "expense",
+      "label": "fee",
+      "value": "9.50"
+     },
+     {
+      "event": "a-reduce",
+      "kind": "income",
+      "label": "realized_pnl",
+      "value": "1520.00"
+     },
+     {
+      "event": "a-reduce",
+      "kind": "expense",
+      "label": "fair_value",
+      "instrument": "BTC-PERP",
+      "asset": "USDC",
+      "quantity": "0",
+      "value": "720.00"
+     },
+     {
+      "event": "a-reduce",
+      "kind": "expense",
+      "label": "fee",
+      "value": "9.50"
+     },
+     {
+      "event": "valuation:2027-12-31",
+      "kind": "expense",
+      "label": "fair_value",
+      "instrument": "BTC-PERP",
+      "asset": "USDC",
+      "quantity": "0",
+      "value": "1650.00"
+     }
+    ],
+    "totals": {
+     "realized": "1.00",
+     "income": "4695.00",
+     "expenses": "3325.00"
+    },
+    "open_rows": [
+     {
+      "kind": "holding",
+      "compartment": null,
+      "asset": "USDC",
+      "quantity": "12040",
+      "cost": "10941.00"
+     },
+     {
+      "kind": "position",
+      "compartment": "hl:perp",
+      "asset": "BTC-PERP",
+      "quantity": "0.6",
+      "cost": "36000",
+      "carrying": "-570.00"
+     }
+    ]
+   }
+  }
+ ]
+}

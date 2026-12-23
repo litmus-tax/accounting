@@ -44,7 +44,11 @@ def test_every_event_balances(path: Path, minor_unit: int | None):
   assert ledger.policy is not None
   p = replace(ledger.policy, minor_unit=minor_unit)
   r = run(
-    ledger.events, links=ledger.links, policy=p, pricing=TablePricing(ledger.prices)
+    ledger.events,
+    links=ledger.links,
+    policy=p,
+    pricing=TablePricing(ledger.prices),
+    valuations=ledger.valuations,
   )
   assert 'unbalanced' not in {x.code for x in r.exceptions}
   tolerance = D(0) if minor_unit is not None else D('1e-18')
@@ -60,7 +64,11 @@ def test_the_journal_reconciles_with_lots_and_liabilities(path: Path):
   assert ledger.policy is not None
   p = replace(ledger.policy, minor_unit=None)
   r = run(
-    ledger.events, links=ledger.links, policy=p, pricing=TablePricing(ledger.prices)
+    ledger.events,
+    links=ledger.links,
+    policy=p,
+    pricing=TablePricing(ledger.prices),
+    valuations=ledger.valuations,
   )
   holdings: dict[tuple[str | None, str | None], D] = {}
   owed: dict[tuple[str | None, str | None], D] = {}
@@ -280,7 +288,8 @@ def test_rule_29_every_example_journal_liability_equals_liability_rows_at_every_
 
 def books_gap(result: Result) -> D:
   """
-  Assets at cost (open-lot rows) less liabilities, less what the rounded rows
+  Assets at cost and open positions at their carrying amounts (open-lot rows)
+  less liabilities, less what the rounded rows
   and the journal's `external` and `rounding` accounts say they must be
   (policy 05 rule 39.5.1): zero when the rounded books tie.
   """
@@ -290,6 +299,7 @@ def books_gap(result: Result) -> D:
   held = sum(
     (r.cost for r in result.open_rows if r.kind in ('holding', 'opaque')), D(0)
   )
+  held += sum((r.carrying for r in result.open_rows), D(0))
   owed = sum((r.cost for r in result.open_rows if r.kind == 'liability'), D(0))
   realized = sum((r.pnl for r in result.realized), D(0))
   earned = sum(
@@ -309,7 +319,11 @@ def test_the_rounded_rows_tie_to_what_is_held_at_cost(path: Path):
   assert ledger.policy is not None
   p = replace(ledger.policy, minor_unit=2)
   r = run(
-    ledger.events, links=ledger.links, policy=p, pricing=TablePricing(ledger.prices)
+    ledger.events,
+    links=ledger.links,
+    policy=p,
+    pricing=TablePricing(ledger.prices),
+    valuations=ledger.valuations,
   )
   balances: dict[tuple[str, str | None, str | None], D] = {}
   for line in r.journal:
@@ -320,6 +334,10 @@ def test_the_rounded_rows_tie_to_what_is_held_at_cost(path: Path):
       assert row.cost == balances.get(('holding', row.compartment, row.asset), D(0))
     elif row.kind == 'liability':
       assert row.cost == -balances.get(('liability', row.compartment, row.asset), D(0))
+    else:
+      assert row.carrying == balances.get(
+        ('position', row.compartment, row.asset), D(0)
+      )
   assert books_gap(r) == 0
   assert all(x.pnl == x.proceeds - x.cost for x in r.realized)
 

@@ -103,7 +103,7 @@ def book(document: Row, case: Row) -> Result:
     {**document['ledger']['policy'], **case.get('policy', {})}
   )
   ledger = replace(ledger, policy=policy)
-  events = ledger.events
+  events, valuations = ledger.events, ledger.valuations
   if 'as_of' in case:
     cutoff = datetime.fromisoformat(case['as_of'].replace('Z', '+00:00'))
     events = tuple(
@@ -111,11 +111,13 @@ def book(document: Row, case: Row) -> Result:
       for item in events
       if all(e.time <= cutoff for e in (item if isinstance(item, tuple) else (item,)))
     )
+    valuations = tuple(v for v in valuations if v.time <= cutoff)
   return run(
     events,
     links=ledger.links,
     policy=policy,
     pricing=TablePricing(ledger.prices),
+    valuations=valuations,
   )
 
 
@@ -129,7 +131,15 @@ def test_worked_example(document: Row, case: Row):
   expected: Row = case['expected']
   if 'complete' in expected:
     assert result.complete == expected['complete'], result.exceptions
-  for key in ('realized', 'flows', 'moves', 'liabilities', 'lots', 'positions'):
+  for key in (
+    'realized',
+    'flows',
+    'moves',
+    'liabilities',
+    'lots',
+    'positions',
+    'valued',
+  ):
     if key in expected:
       assert len(data[key]) == len(expected[key]), data[key]
       assert project(data[key], expected[key]) == normalized(expected[key])

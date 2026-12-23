@@ -46,9 +46,11 @@ The journal export maps the engine's balanced journal to an accountant's chart, 
     | 3 | `holding.fiat` | `holding` of a `fiat` asset (EUR, USD at a venue) | — | 5729 Saldos en plataformas | 5729 |
     | 4 | `liability.debt` | `liability` in a `liability` compartment | Deuda DeFi (USDe) | 5210 Deuda DeFi | 5210 |
     | 5 | `liability.settlement` | `liability` of a negative settlement balance | — | 5211 Deuda en plataformas | 5211 |
+    | 5b | `position.asset`, `position.liability` | `position`: an open perpetual at fair value, by the sign of each position's balance | — | 5590 / 5595 Derivados financieros a corto plazo | 5590 / 5595 |
     | 6 | `realized.gain`, `realized.loss` | `realized` of a `crypto` or `stablecoin` asset, by side | Trading | 769 / 669 Resultado trading | 771 / 671 |
     | 7 | `realized.fx_gain`, `realized.fx_loss` | `realized` of a `fiat` asset, by side | — | 768 / 668 Diferencias de cambio | 768 / 668 |
     | 8 | `income.trading`, `expense.trading` | flows labelled `realized_pnl`, `funding`, `performance` | Trading | 769 / 669 | 769 / 669 |
+    | 8b | `income.fair_value`, `expense.fair_value` | flows labelled `fair_value`, by side | — | 763 / 663 Variaciones de valor razonable | 763 / 663 |
     | 9 | `expense.fee` | flows labelled `fee`, `gas`, `transfer_fee`; `fee_rebate` credits it | Comisiones | 626 Comisiones | 626 |
     | 10 | `expense.interest` | flows labelled `interest` | — | 6624 Intereses de deudas | 6624 |
     | 11 | `income.yield` | flows labelled `yield` | — | 7691 Rendimientos | 7691 |
@@ -58,7 +60,7 @@ The journal export maps the engine's balanced journal to an accountant's chart, 
     | 15 | `boundary` | `external` of a boundary transfer's event | Préstamo socio; bank | the counterparty's code, else the clearing account | as left |
     | 16 | `external.other` | any other `external` line (a cost not paid in the ledger) | — | the clearing account | as left |
 
-    1. An open position books nothing and has no line. Collateral is `holding` by its asset.
+    1. An open position books nothing and has no line on a settled basis. Under `perp_valuation: fair_value` it has the `position` lines of row 5b, one account per position; whether an accountant may net the positions of one margin account is the accountant's call, and the default is not to. A position whose balance changes sign moves between the two codes, which the export does, not the engine. Collateral is `holding` by its asset.
     2. A category whose lines are of both signs has a code per side, because a PGC account is either income (group 7) or expense (group 6).
     3. The preset codes are proposals for the accountant to confirm. Changing one is a custom chart, not an amendment of this page.
 

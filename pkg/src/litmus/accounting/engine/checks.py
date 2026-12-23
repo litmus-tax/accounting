@@ -1,9 +1,11 @@
 """
 Structural checks of a ledger that need no prices: invalid and duplicate
-events, dependencies, and links (unknown events, conflicts, mismatches); and
-the atomic groups the valid events are booked in.
+events, dependencies, links (unknown events, conflicts, mismatches) and
+valuations; and the atomic groups the valid events are booked in.
 """
 
+from collections import deque
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -16,6 +18,8 @@ from litmus.accounting.model import (
   Group,
   Leg,
   Link,
+  Policy,
+  Valuation,
 )
 from typing_extensions import Sequence
 
@@ -245,7 +249,78 @@ def pairs(src: Event, dst: Event) -> list[tuple[str, Leg | None, Leg | None]]:
   ]
 
 
+def valuation_problems(valuation: Valuation, policy: Policy | None) -> list[str]:
+  """Reasons a valuation is invalid, empty when fine."""
+  out: list[str] = []
+  if policy is not None and policy.perp_valuation != 'fair_value':
+    out.append(f'valuation under perp_valuation {policy.perp_valuation!r}')
+  if valuation.time.tzinfo is None:
+    out.append('naive timestamp')
+  seen: set[tuple[str, str]] = set()
+  for mark in valuation.marks:
+    name = f'mark of {mark.instrument} in {mark.settles_in}'
+    if mark.price <= 0:
+      out.append(f'{name}: price must be positive')
+    if mark.rate <= 0:
+      out.append(f'{name}: rate must be positive')
+    elif (
+      policy is not None
+      and mark.settles_in == policy.functional_currency
+      and mark.rate != 1
+    ):
+      out.append(f'{name}: the rate of the functional currency is 1')
+    if mark.observed_at is not None and mark.observed_at.tzinfo is None:
+      out.append(f'{name}: naive observation time')
+    if (mark.instrument, mark.settles_in) in seen:
+      out.append(f'{name}: given twice')
+    seen.add((mark.instrument, mark.settles_in))
+  return out
+
+
+def checked_valuations(
+  valuations: Sequence[Valuation], *, policy: Policy | None, events: Collection[str]
+) -> tuple[deque[Valuation], list[ExceptionItem]]:
+  """
+  The valid valuations by time, ties in input order, and an item for each one
+  refused. A refused valuation is not applied at all.
+
+  Args:
+    valuations: The ledger's valuations.
+    policy: The run's policy; None to leave its `perp_valuation` unchecked.
+    events: Every event id, which a valuation may not repeat.
+  """
+  valid: list[Valuation] = []
+  refused: list[ExceptionItem] = []
+  seen = set(events)
+  for valuation in valuations:
+    if valuation.id in seen:
+      refused.append(
+        ExceptionItem(
+          'duplicate_id',
+          valuation.id,
+          f'valuation id {valuation.id!r} is already in the ledger; valuation skipped',
+        )
+      )
+      continue
+    seen.add(valuation.id)
+    found = valuation_problems(valuation, policy)
+    if found:
+      refused.append(ExceptionItem('invalid_event', valuation.id, '; '.join(found)))
+    else:
+      valid.append(valuation)
+  return deque(sorted(valid, key=lambda valuation: valuation.time)), refused
+
+
 @fixed_context
-def validate(events: Events, links: Sequence[Link] = ()) -> list[ExceptionItem]:
+def validate(
+  events: Events,
+  links: Sequence[Link] = (),
+  *,
+  valuations: Sequence[Valuation] = (),
+  policy: Policy | None = None,
+) -> list[ExceptionItem]:
   """Structural problems of a ledger, without prices. Empty when the ledger is well formed."""
-  return list(check(events, links).exceptions)
+  _, refused = checked_valuations(
+    valuations, policy=policy, events={event.id for _, event in members(events)}
+  )
+  return [*check(events, links).exceptions, *refused]

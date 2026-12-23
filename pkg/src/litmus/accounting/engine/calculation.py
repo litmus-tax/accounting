@@ -1,9 +1,11 @@
 """
 The engine: a pure function from events, links, policy and a pricing source to
 lots, realized PnL, income/expense flows, internal moves, prices used, the
-open-lot rows at the end of the run and an exceptions report. It values
-nothing at market: it asks for a price only where an event needs a value
-(policy 05 rule 1.5).
+open-lot rows at the end of the run and an exceptions report. It asks for a
+price only where an event needs a value (policy 05 rule 1.5), and measures
+nothing at market but open perpetual positions, only under
+`Policy.perp_valuation` `fair_value` and only at the instants, and with the
+marks, the caller gives (`valuations`).
 
 Ordering is part of the contract: events come in atomic groups (policy 05
 rule 6.3), processed by time, ties in input order, and a group's events in
@@ -12,7 +14,8 @@ income legs, then transfers, then repay legs, then expense legs, then fee legs.
 A linked pair is booked when the earlier of its two events is processed, after
 the income legs of both. Holdings and liabilities are checked for shortness
 after each group, never between its events, and so is the cost identity
-(policy 05 rule 39.5.1).
+(policy 05 rule 39.5.1). A valuation is applied after every event at or before
+its instant, and the identity is checked after it too.
 """
 
 from dataclasses import replace
@@ -31,6 +34,7 @@ from litmus.accounting.model import (
   Link,
   Policy,
   Result,
+  Valuation,
 )
 from litmus.accounting.pricing import Pricing
 from typing_extensions import Sequence
@@ -116,6 +120,7 @@ def run(
   links: Sequence[Link] = (),
   policy: Policy,
   pricing: Pricing,
+  valuations: Sequence[Valuation] = (),
   strict: bool = False,
 ) -> Result:
   """
@@ -131,13 +136,16 @@ def run(
     links: Pairs of event ids that are one internal movement.
     policy: Cost method, lot scope, functional currency, valuation rules.
     pricing: Caller-implemented price source.
+    valuations: Instants at which open perpetual positions are measured at fair
+      value, with their marks. Only under `Policy.perp_valuation` `fair_value`.
     strict: Raise `PriceGap` on the first missing price instead of reporting it.
 
   Returns:
     Lots, liabilities, realized PnL, flows, internal moves, balances, every
     price asked for, the open-lot rows at the end of the run (policy 05 term
-    14), and the exceptions report. `complete` is false when anything was left
-    unbooked or the cost identity failed after a group (rule 39.5.1).
+    14), the positions valued, and the exceptions report. `complete` is false
+    when anything was left unbooked, a position could not be valued, or the cost
+    identity failed after a group or a valuation (rule 39.5.1).
     Money fields are rounded to `policy.minor_unit` when it is set. The run uses
     the engine's own decimal context, never the caller's (policy 05 rule 2.2).
 
@@ -152,8 +160,11 @@ def run(
     for leg in event.legs
     if leg.tag == 'position'
   }
-  engine.exceptions.extend(checked.exceptions)
-  engine.complete = checked.complete
+  pending, refused = checks.checked_valuations(
+    valuations, policy=policy, events={event.id for _, event in checks.members(events)}
+  )
+  engine.exceptions.extend((*checked.exceptions, *refused))
+  engine.complete = checked.complete and not refused
   identities = {
     (leg.compartment, leg.asset)
     for _, event in checks.members(events)
@@ -171,7 +182,27 @@ def run(
     engine.complete = False
   failed: set[str] = set()
   identity = Identity()
+
+  def identify(event: str):
+    """Check the cost identity after a group or a valuation."""
+    problem = identity.check(
+      event,
+      book=engine.book,
+      journal=engine.journal,
+      positions=engine.perps.carried,
+      liabilities=(liability.cost for liability in engine.liabilities.values()),
+      realized=engine.realized,
+      flows=engine.flows,
+    )
+    if problem is not None:
+      engine.exceptions.append(problem)
+      engine.complete = False
+
   for group in checked.groups:
+    while pending and pending[0].time < group[0].time:
+      valuation = pending.popleft()
+      engine.value_positions(valuation)
+      identify(valuation.id)
     engine.open_group(len(group))
     for e in group:
       if any(dependency in failed for dependency in e.depends_on):
@@ -187,17 +218,10 @@ def run(
       if any(item.code == 'unbooked' for item in engine.exceptions[before:]):
         failed.add(e.id)
     engine.close_group()
-    problem = identity.check(
-      group[-1].id,
-      book=engine.book,
-      journal=engine.journal,
-      liabilities=(liability.cost for liability in engine.liabilities.values()),
-      realized=engine.realized,
-      flows=engine.flows,
-    )
-    if problem is not None:
-      engine.exceptions.append(problem)
-      engine.complete = False
+    identify(group[-1].id)
+  for valuation in pending:
+    engine.value_positions(valuation)
+    identify(valuation.id)
   liabilities = tuple(
     engine.liabilities[k].freeze()
     for k in sorted(engine.liabilities)
@@ -223,12 +247,14 @@ def run(
         engine.journal,
         liabilities=liabilities,
         positions=positions,
+        carrying=engine.perps.carrying,
         contents={
           engine.position_key(compartment): inside
           for compartment, inside in engine.contents.items()
         },
       )
     ),
+    valued=tuple(engine.valued),
   )
   if policy.minor_unit is None:
     journal, unbalanced = engine.journal.finish()

@@ -1,4 +1,4 @@
-# Accounting 0.13 technical reference
+# Accounting 0.14 technical reference
 
 This pure engine receives caller-selected facts, policy and prices. It does not fetch
 source records, interpret protocols, prove wallet ownership or select company tax
@@ -7,7 +7,7 @@ policy. Portfolio owns those decisions and preserves evidence behind event IDs.
 1. [Model and ordinary lot behavior](model.md): legs, links, liability identity and JSON.
 2. [Basis operations and claims](operations.md): causal order, lineage, capitalization,
    allocations and worked position lifecycles.
-3. [Policy](policy.md): cost methods, pricing, ordinary fees and liabilities at cost.
+3. [Policy](policy.md): cost methods, pricing, ordinary fees, liabilities at cost, and perpetuals on a settled basis or at fair value.
 4. [Scoped notional accounting](notional.md): compartment eligibility and global pools.
 5. [CLI and replay](cli.md): commands and exit behavior.
 6. [Migration and extension](migration.md): schema versions, strict validation and fixtures.

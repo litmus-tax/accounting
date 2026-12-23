@@ -1,0 +1,213 @@
+{
+  "schema_version": "0.14",
+  "policy": {
+    "cost_method": "fifo",
+    "lot_scope": "global",
+    "functional_currency": "EUR",
+    "cash": [
+      "USDC"
+    ],
+    "minor_unit": 2,
+    "perp_valuation": "fair_value"
+  },
+  "events": [
+    {
+      "id": "deposit",
+      "time": "2025-12-01T12:00:00Z",
+      "legs": [
+        {
+          "asset": "USDC",
+          "quantity": "10000",
+          "compartment": "hl:perp",
+          "tag": "transfer",
+          "basis": "market"
+        }
+      ]
+    },
+    {
+      "id": "open",
+      "time": "2025-12-10T12:00:00Z",
+      "legs": [
+        {
+          "asset": "BTC-PERP",
+          "quantity": "2",
+          "compartment": "hl:perp",
+          "tag": "position"
+        },
+        {
+          "asset": "USDC",
+          "quantity": "-120000",
+          "compartment": "hl:perp",
+          "tag": "notional"
+        },
+        {
+          "asset": "USDC",
+          "quantity": "-60",
+          "compartment": "hl:perp",
+          "tag": "expense",
+          "fee": true,
+          "label": "fee"
+        }
+      ]
+    },
+    {
+      "id": "funding-paid",
+      "time": "2025-12-20T12:00:00Z",
+      "legs": [
+        {
+          "asset": "USDC",
+          "quantity": "-40",
+          "compartment": "hl:perp",
+          "tag": "expense",
+          "label": "funding"
+        }
+      ]
+    },
+    {
+      "id": "reduce",
+      "time": "2026-03-15T12:00:00Z",
+      "legs": [
+        {
+          "asset": "BTC-PERP",
+          "quantity": "-1",
+          "compartment": "hl:perp",
+          "tag": "position"
+        },
+        {
+          "asset": "USDC",
+          "quantity": "63000",
+          "compartment": "hl:perp",
+          "tag": "notional"
+        }
+      ]
+    },
+    {
+      "id": "funding-received",
+      "time": "2026-06-01T12:00:00Z",
+      "legs": [
+        {
+          "asset": "USDC",
+          "quantity": "100",
+          "compartment": "hl:perp",
+          "tag": "income",
+          "label": "funding"
+        }
+      ]
+    },
+    {
+      "id": "flip",
+      "time": "2026-09-10T12:00:00Z",
+      "legs": [
+        {
+          "asset": "BTC-PERP",
+          "quantity": "-3",
+          "compartment": "hl:perp",
+          "tag": "position"
+        },
+        {
+          "asset": "USDC",
+          "quantity": "174000",
+          "compartment": "hl:perp",
+          "tag": "notional"
+        }
+      ]
+    },
+    {
+      "id": "close",
+      "time": "2027-02-10T12:00:00Z",
+      "legs": [
+        {
+          "asset": "BTC-PERP",
+          "quantity": "2",
+          "compartment": "hl:perp",
+          "tag": "position"
+        },
+        {
+          "asset": "USDC",
+          "quantity": "-114000",
+          "compartment": "hl:perp",
+          "tag": "notional"
+        }
+      ]
+    }
+  ],
+  "prices": [
+    {
+      "asset": "USDC",
+      "quote": "EUR",
+      "time": "2025-12-01T00:00:00Z",
+      "source": "market",
+      "price": "0.90"
+    },
+    {
+      "asset": "USDC",
+      "quote": "EUR",
+      "time": "2025-12-10T00:00:00Z",
+      "source": "market",
+      "price": "0.90"
+    },
+    {
+      "asset": "USDC",
+      "quote": "EUR",
+      "time": "2025-12-20T00:00:00Z",
+      "source": "market",
+      "price": "0.90"
+    },
+    {
+      "asset": "USDC",
+      "quote": "EUR",
+      "time": "2026-03-15T00:00:00Z",
+      "source": "market",
+      "price": "0.91"
+    },
+    {
+      "asset": "USDC",
+      "quote": "EUR",
+      "time": "2026-06-01T00:00:00Z",
+      "source": "market",
+      "price": "0.90"
+    },
+    {
+      "asset": "USDC",
+      "quote": "EUR",
+      "time": "2026-09-10T00:00:00Z",
+      "source": "market",
+      "price": "0.90"
+    },
+    {
+      "asset": "USDC",
+      "quote": "EUR",
+      "time": "2027-02-10T00:00:00Z",
+      "source": "market",
+      "price": "0.94"
+    }
+  ],
+  "valuations": [
+    {
+      "id": "valuation:2025-12-31",
+      "time": "2025-12-31T22:59:59.999Z",
+      "marks": [
+        {
+          "instrument": "BTC-PERP",
+          "settles_in": "USDC",
+          "price": "65000",
+          "rate": "0.92",
+          "source": "underlying"
+        }
+      ]
+    },
+    {
+      "id": "valuation:2026-12-31",
+      "time": "2026-12-31T22:59:59.999Z",
+      "marks": [
+        {
+          "instrument": "BTC-PERP",
+          "settles_in": "USDC",
+          "price": "59000",
+          "rate": "0.93",
+          "source": "underlying"
+        }
+      ]
+    }
+  ]
+}

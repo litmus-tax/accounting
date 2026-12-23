@@ -253,6 +253,12 @@ cost first (ties oldest first), or a proportional share of one pooled lot.
 """
 LotScope = Literal['global', 'compartment']
 """`global`: one lot pool per asset. `compartment`: one pool per (compartment, asset)."""
+PerpValuation = Literal['settled', 'fair_value']
+"""
+`settled`: a perpetual's result is booked only when its position is reduced or closed.
+`fair_value`: the same, and at each instant of `Ledger.valuations` the change in
+value of every position still open is booked too, against its carrying amount.
+"""
 PriceTime = Literal['trade_time', 'daily_close']
 """Which timestamp to price at: the event's own time, or the close of its UTC day."""
 TradeValuation = Literal['given', 'received']
@@ -295,6 +301,8 @@ class Policy:
   notional_scopes: tuple[NotionalScope, ...] = ()
   perp_cost_method: CostMethod = 'average'
   """Which entries a reduction of a perpetual position on a `notional` compartment closes (policy 05 rule 8.2)."""
+  perp_valuation: PerpValuation = 'settled'
+  """Whether open perpetual positions are measured at fair value at the ledger's `valuations` (docs/policy.md)."""
   opaque_compartments: tuple[str, ...] = ()
   """
   Compartments booked as one position by value (policy 05 rule 14): the asset
@@ -329,6 +337,38 @@ class PriceRecord:
   source: PriceSource
   price: Decimal | None
   """`None` when the caller had no price (a gap, also reported as an exception)."""
+
+
+@dataclass(frozen=True)
+class Mark:
+  """What one unit of a perpetual instrument is worth at a valuation, and what its settlement asset is. One per `(instrument, settles_in)`."""
+
+  __pydantic_config__ = DOCUMENTED
+
+  instrument: str
+  settles_in: str
+  """The settlement asset the price is in; a position settled in another asset is not valued by it."""
+  price: Decimal
+  """`settles_in` per unit of size. Positive."""
+  rate: Decimal
+  """Functional currency per unit of `settles_in`: what converts the position. Positive, and 1 for the functional currency itself."""
+  source: str
+  """Where the caller took it from (`underlying`, `venue_mark`); stated on every row it values, never read."""
+  observed_at: datetime | None = None
+  """When the price and the rate were observed (the caller's word, the older when they differ); stated on every row it values, never read."""
+
+
+@dataclass(frozen=True)
+class Valuation:
+  """An instant at which every open perpetual position is measured at fair value."""
+
+  __pydantic_config__ = DOCUMENTED
+
+  id: str
+  """Unique across the ledger's events and valuations: the rows and journal lines it books name it as their `event`."""
+  time: datetime
+  """Timezone-aware. Events at this very instant are booked before it."""
+  marks: tuple[Mark, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -393,7 +433,11 @@ class Flow:
   fee: bool
   label: str | None
   instrument: str | None = None
-  """The perpetual position whose reduction realized this flow (label `realized_pnl`, notional compartments)."""
+  """
+  The perpetual position this flow comes from: a reduction's result (label
+  `realized_pnl`, notional compartments), or a change in its carrying amount
+  (label `fair_value`, whose `quantity` is 0: no asset moved).
+  """
 
 
 @dataclass(frozen=True)
@@ -429,6 +473,34 @@ class PerpPosition:
   """Entry basis in `settles_in`, signed like `size`: `perp_cost_method` entries on `notional`, average entry on `pnl`."""
   opened: datetime
   """Earliest entry still open."""
+
+
+@dataclass(frozen=True)
+class ValuedPosition:
+  """One open position measured at fair value at one valuation."""
+
+  __pydantic_config__ = DOCUMENTED
+
+  event: str
+  """The valuation's id."""
+  time: datetime
+  compartment: str
+  instrument: str
+  settles_in: str
+  size: Decimal
+  entry: Decimal
+  """Entry basis in `settles_in`, signed like `size`."""
+  mark: Decimal
+  source: str
+  observed_at: datetime | None
+  rate: Decimal
+  """Functional currency per unit of `settles_in`."""
+  before: Decimal
+  """Carrying amount just before the valuation, in the functional currency."""
+  change: Decimal
+  """What the valuation booked: income when positive, expense when negative."""
+  carrying: Decimal
+  """`(size × mark − entry) × rate`: an asset when positive, a liability when negative."""
 
 
 @dataclass(frozen=True)
@@ -470,6 +542,7 @@ ExceptionCode = Literal[
   'cost_identity',
   'quantity_residue',
   'unpriced_opaque_fee',
+  'unvalued_position',
 ]
 """
 - `price_gap`: the pricing source had no price; the leg (or trade) is left unbooked.
@@ -501,6 +574,10 @@ ExceptionCode = Literal[
   in the compartment's `performance` through its contents (policy 05 rule
   14.14.3). `detail` names the `asset`, `compartment` and `quantity`; the event
   is the record. Never makes the run incomplete.
+- `unvalued_position`: an open perpetual position a valuation could not measure
+  (no mark, or a mark in another settlement asset). It keeps its carrying
+  amount. `event` is the valuation; `detail` names the `compartment`, `instrument`
+  and `settles_in`. Makes the run incomplete.
 """
 
 
@@ -517,7 +594,14 @@ class ExceptionItem:
 
 
 JournalAccount = Literal[
-  'holding', 'liability', 'realized', 'income', 'expense', 'external', 'rounding'
+  'holding',
+  'liability',
+  'position',
+  'realized',
+  'income',
+  'expense',
+  'external',
+  'rounding',
 ]
 """
 The kinds of account a journal line is on (policy 05 rule 29.1):
@@ -525,6 +609,9 @@ The kinds of account a journal line is on (policy 05 rule 29.1):
 - `holding`: an asset held at cost, per lot key `(compartment, asset)` (the
   compartment is `None` under global lot scope); the functional currency too.
 - `liability`: what is owed, per `(liability compartment, asset)`.
+- `position`: the carrying amount of an open perpetual position, per `(compartment,
+  instrument)`, only under `Policy.perp_valuation` `fair_value`: a debit balance
+  is an asset, a credit balance a liability.
 - `realized`: realized gains (credits) and losses (debits), per asset.
 - `income`, `expense`: flows by `label`.
 - `external`: movements across the books' boundary (unlinked transfers,
@@ -578,6 +665,8 @@ class OpenRow:
   """Remaining cost in the functional currency: the open lots' basis, a liability's carrying value; a position's entry basis in `settles_in`, signed like its size."""
   settles_in: str | None = None
   """`position` rows only: the settlement asset its entry basis is in."""
+  carrying: Decimal = Decimal(0)
+  """`position` rows only: its carrying amount in the functional currency, negative for a liability; 0 unless it was measured at fair value."""
 
 
 @dataclass(frozen=True)
@@ -620,9 +709,9 @@ class RolloverRecord:
   cost_reference: str | None
 
 
-ResultVersion = Literal['0.13']
+ResultVersion = Literal['0.14']
 """The result schema this engine writes and reads (policy 05 rule 27.2)."""
-RESULT_VERSION: ResultVersion = '0.13'
+RESULT_VERSION: ResultVersion = '0.14'
 
 
 @dataclass(frozen=True)
@@ -650,6 +739,8 @@ class Result:
   """Double entry per event, balanced after rounding (policy 05 rule 29)."""
   open_rows: tuple[OpenRow, ...] = ()
   """What is still held at cost at the end of the run, its `as_of` (policy 05 term 14): holdings, liabilities, open positions and opaque positions."""
+  valued: tuple[ValuedPosition, ...] = ()
+  """Each open position each valuation measured, in booking order (`Policy.perp_valuation` `fair_value`)."""
   schema_version: ResultVersion = RESULT_VERSION
 
 
@@ -677,11 +768,17 @@ class Ledger:
     '0.11',
     '0.12',
     '0.13',
-  ] = '0.13'
+    '0.14',
+  ] = '0.14'
   links: tuple[Link, ...] = ()
   policy: Policy | None = None
   prices: tuple[PriceRecord, ...] = ()
   """
   The prices the events need (policy 05 rule 1.5). A row prices only its own
   UTC day: the caller chooses each day's price, the engine carries none forward.
+  """
+  valuations: tuple[Valuation, ...] = ()
+  """
+  The instants at which open perpetual positions are measured, with their marks;
+  only under `Policy.perp_valuation` `fair_value`.
   """

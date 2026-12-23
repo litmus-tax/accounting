@@ -2,7 +2,8 @@
 The double-entry journal the engine derives as it books (policy 05 rule 29).
 
 Every booking primitive records signed lines (positive a debit, negative a
-credit) on named accounts: holdings at cost per lot key, liabilities, realized
+credit) on named accounts: holdings at cost per lot key, liabilities, open
+positions at their carrying amount, realized
 gains and losses, income and expense by label, and the external account for
 movements across the books' boundary. A line that a result row restates
 carries a reference to it. Each event must balance before rounding. Lines are
@@ -22,7 +23,7 @@ from litmus.accounting.model import (
   JournalLine,
 )
 
-RefKind = Literal['realized_cost', 'realized_pnl', 'flow', 'move']
+RefKind = Literal['realized_cost', 'realized_pnl', 'flow', 'move', 'valued']
 """Which figure of which result row restates a line."""
 TOLERANCE = Decimal('1e-18')
 """Relative imbalance tolerated before rounding: decimal division residue only."""
