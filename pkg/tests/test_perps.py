@@ -239,6 +239,39 @@ def test_a_linked_deposit_clears_the_shortfall(scope):
   assert [x.lots for x in r.realized][-1] == ('liability-1',)
 
 
+@pytest.mark.parametrize('scope', ['global', 'compartment'])
+@pytest.mark.parametrize('before', ['0', '20'], ids=['first-loan', 'second-loan'])
+def test_a_loan_into_an_overdrawn_compartment_clears_the_shortfall_and_stays_owed(
+  scope, before
+):
+  """USDT borrowed into a perp compartment that owes a fee pays the fee; the loan, owed elsewhere, is owed in full."""
+
+  def loan(id: str, day: int, qty: str):
+    """USDT lent by facility `debt` into F."""
+    return event(id, day, leg('USDT', qty, 'F', 'borrow', liability='debt'))
+
+  events = [
+    event(
+      'open',
+      3,
+      size('1', 'F', price='2', settles_in='USDT'),
+      leg('USDT', '-23', 'F', 'expense', fee=True, label='fee'),
+    ),
+    loan('borrow', 4, '5'),
+  ]
+  if before != '0':
+    events.insert(0, loan('earlier', 2, before))
+  owed = D('23') - D(before)
+  r = run(events, policy=policy(lot_scope=scope), pricing=FLAT)
+  assert codes(r) == []
+  left = {(l.compartment, l.quantity, l.cost) for l in r.liabilities}
+  loaned = D(before) + D('5')
+  assert left == {('debt', loaned, loaned)} | (
+    {('F', owed - D('5'), owed - D('5'))} if owed > D('5') else set()
+  )
+  assert sum(l.quantity for l in r.lots) == max(D('5') - owed, D('0'))
+
+
 def test_global_lots_do_not_cover_a_perp_compartment_shortfall():
   """Under global lots, USDT held elsewhere does not pay what the perp compartment owes."""
   # policy 05 rule 8.6: the liability is (account, perp compartment, settlement asset)

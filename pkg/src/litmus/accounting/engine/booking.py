@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 
-from litmus.accounting.engine.core import Finding
+from litmus.accounting.engine.core import Finding, OpenLiability
 from litmus.accounting.engine.perps import fills
 from litmus.accounting.engine.totals import EXACT
 from litmus.accounting.engine.valuations import Valuations
@@ -91,9 +91,13 @@ class Booking(Valuations):
         book(event, replace(leg, quantity=quantity), value * share, fees=fees * share)
     self.scope_positions[scope] = EXACT.add(held, leg.quantity)
 
+  def settlement(self, event: Event, leg: Leg) -> OpenLiability:
+    """What the leg's own compartment owes in its asset, never the facility the leg names: a loan paid into an overdrawn compartment clears the shortfall and stays owed in full."""
+    return self.liability(event, replace(leg, label='settlement', liability=None))
+
   def owe(self, event: Event, leg: Leg, value: Decimal, *, fees: Decimal = Decimal(0)):
     """A settlement shortfall: the liability grows by the outflow's quantity at its market value."""
-    liability = self.liability(event, replace(leg, label='settlement', liability=None))
+    liability = self.settlement(event, leg)
     liability.quantity -= leg.quantity
     liability.cost -= value
     liability.updated = event.time
@@ -109,7 +113,7 @@ class Booking(Valuations):
     basis pro rata and the difference with the inflow's market value is realized
     against it (rule 9.4).
     """
-    liability = self.liability(event, leg)
+    liability = self.settlement(event, leg)
     released = liability.cost * leg.quantity / liability.quantity
     liability.quantity -= leg.quantity
     liability.cost -= released
