@@ -46,6 +46,12 @@ def fixed_context(function: Callable[Params, Returned]) -> Callable[Params, Retu
   return wrapper
 
 
+def shares(values: Iterable[Decimal]) -> list[Decimal]:
+  """The weights that split an amount over legs by market value: their values, or equal weights when every one is worth nothing, since no value says how to split it."""
+  weights = list(values)
+  return weights if any(weights) else [Decimal(1)] * len(weights)
+
+
 def exact_sum(values: Iterable[Decimal]) -> Decimal:
   """Sum finite decimals without losing low-order digits to the ambient context."""
   parts = tuple(values)

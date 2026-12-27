@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 
+from litmus.accounting.engine.arithmetic import shares
 from litmus.accounting.engine.core import Finding, OpenLiability
 from litmus.accounting.engine.perps import fills
 from litmus.accounting.engine.totals import EXACT
@@ -174,7 +175,8 @@ class Booking(Valuations):
   def trade(self, event: Event, legs: list[Leg], fees: list[Leg]):
     """
     Book the trade legs of one event. The value of the trade is fixed by one side
-    and allocated to the other side in proportion to market value. Under
+    and allocated to the other side in proportion to market value, equally when
+    all of it is worth nothing. Under
     `fee_treatment: capitalize` the event's fee legs are valued at market and
     folded into the other side: added to basis when it is received, deducted from
     proceeds when it is given. The fee legs themselves still leave their lots.
@@ -199,7 +201,7 @@ class Booking(Valuations):
       if len(other) == 1:
         weights = [Decimal(1)]
       else:
-        weights = [abs(self.market(event, l)) for l in other]
+        weights = shares(abs(self.market(event, l)) for l in other)
     except PriceGap as e:
       self.gap(event, e)
       for leg in [*legs, *fees]:

@@ -267,3 +267,26 @@ def test_a_swap_link_without_a_price_is_unbooked():
   )
   assert not r.complete
   assert codes(r) == ['price_gap', 'unbooked', 'unbooked']
+
+
+def test_a_swap_link_into_worthless_legs_shares_its_value_equally(method, scope):
+  """Received legs priced at zero say nothing of how to split the value given: each takes the same cost."""
+  events = [
+    *swapped()[:2],
+    event(
+      'in',
+      3,
+      leg('AAA', '10', 'B', tag='transfer'),
+      leg('BBB', '5', 'B', tag='transfer'),
+    ),
+  ]
+  r = run(
+    events,
+    links=[Link(src='out', dst='in', kind='swap')],
+    policy=policy(method, scope),
+    pricing=FixedPricing(
+      {('ETH', 'EUR'): '2500', ('AAA', 'EUR'): '0', ('BBB', 'EUR'): '0'}
+    ),
+  )
+  costs = {l.asset: l.cost for l in r.lots if l.asset in ('AAA', 'BBB')}
+  assert costs == {'AAA': D('625'), 'BBB': D('625')}

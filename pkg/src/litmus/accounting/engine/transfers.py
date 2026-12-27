@@ -9,7 +9,7 @@ from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 
-from litmus.accounting.engine.arithmetic import exact_sum
+from litmus.accounting.engine.arithmetic import exact_sum, shares
 from litmus.accounting.engine.checks import Linked, pairs, sides
 from litmus.accounting.engine.core import Finding
 from litmus.accounting.engine.opaque import Opaque, lost
@@ -145,7 +145,7 @@ class Transfers(Opaque):
       weights = (
         [Decimal(1)]
         if len(received) == 1
-        else [abs(self.market(dst, l)) for l in received]
+        else shares(abs(self.market(dst, l)) for l in received)
       )
     except PriceGap as e:
       self.gap(src, e)

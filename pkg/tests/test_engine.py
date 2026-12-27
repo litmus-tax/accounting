@@ -306,3 +306,20 @@ def test_the_caller_decimal_context_does_not_change_the_result():
     context.rounding = ROUND_DOWN
     assert books() == expected
     assert context.prec == 5
+
+
+def test_a_trade_into_worthless_legs_shares_its_value_equally(method, scope):
+  """No value says how to split what was given over legs priced at zero: each takes the same cost, and nothing is lost."""
+  events = [
+    event('buy', 1, leg('ETH', '1'), leg('EUR', '-2000')),
+    event('zap', 2, leg('ETH', '-1'), leg('AAA', '10'), leg('BBB', '5')),
+  ]
+  prices = {('ETH', 'EUR'): '2500', ('AAA', 'EUR'): '0', ('BBB', 'EUR'): '0'}
+  r = run(
+    events,
+    policy=policy(method, scope, trade_valuation='given'),
+    pricing=FixedPricing(prices),
+  )
+  assert pnl(r, 'ETH') == D('500')
+  costs = {l.asset: l.cost for l in r.lots if l.asset != 'EUR'}
+  assert costs == {'AAA': D('1250'), 'BBB': D('1250')}
