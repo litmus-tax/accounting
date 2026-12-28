@@ -36,6 +36,45 @@ from litmus.accounting.model import (
 from litmus.accounting.pricing import Pricing
 
 
+def smallest_change(minor_unit: int | None) -> Decimal:
+  """One minor unit, below which a change waits and a cost can show no loss; zero without rounding."""
+  return ZERO if minor_unit is None else Decimal(1).scaleb(-minor_unit)
+
+
+def below_cost(
+  *,
+  held: Decimal,
+  owed: Decimal,
+  cost: Decimal,
+  price: Decimal | None,
+  minor_unit: int | None,
+) -> Decimal | None:
+  """
+  What comparing a coin with its cost writes it down by, positive: its cost less its worth, or
+  zero when it is worth as much or more. The engine compares by it, and so can a caller who asks
+  what one more valuation would book.
+
+  Args:
+    held: Units held over every compartment, before debts. Below zero, records are missing
+      (`negative_position` says so) and nothing is measured.
+    owed: Units owed of the same coin.
+    cost: What the units held cost, less the carrying value of those owed.
+    price: What one unit is worth; None when it is not known.
+    minor_unit: The policy's `minor_unit`.
+
+  Returns:
+    The write-down; None when it takes a price and there is none. No price can show a loss on a
+    coin that cost nothing, or less than one minor unit, unless more is owed than held.
+  """
+  if held < 0:
+    return ZERO
+  quantity = EXACT.subtract(held, owed)
+  if price is not None:
+    return max(ZERO, cost - quantity * price)
+  settled = quantity >= 0 and (cost <= 0 or cost < smallest_change(minor_unit))
+  return ZERO if settled else None
+
+
 class WriteDowns(Rollovers):
   """Compares coins with their cost, and books every change in their write-downs."""
 
@@ -48,9 +87,7 @@ class WriteDowns(Rollovers):
     """Sum of the write-downs, exact (the cost identity reads it)."""
     self.unmeasured: dict[str, datetime] = {}
     """Coins without a price at the last valuation: when that began."""
-    self.smallest = (
-      ZERO if policy.minor_unit is None else Decimal(1).scaleb(-policy.minor_unit)
-    )
+    self.smallest = smallest_change(policy.minor_unit)
     """One minor unit: what an event has to change before it is booked."""
 
   def keys(self, asset: str) -> list[LotKey]:
@@ -140,19 +177,22 @@ class WriteDowns(Rollovers):
     """Compare one coin with its cost, over every lot key it is held under and what is owed of it."""
     keys = self.keys(asset)
     held = exactly(self.book.totals[key] for key in keys)
-    quantity = exactly((held, *(-debt.quantity for debt in debts)))
+    owed = exactly(debt.quantity for debt in debts)
     cost = exactly(
       (*(self.book.costs[key] for key in keys), *(-debt.cost for debt in debts))
     )
+    quantity = EXACT.subtract(held, owed)
     before = self.written_down.get(asset, ZERO)
-    # Held below zero, records are missing (`negative_position` says so); worth
-    # nothing or more against no cost, no price can show a loss.
-    settled = held < 0 or (quantity >= 0 and (cost <= 0 or cost < self.smallest))
-    if price is None and not settled:
+    known = price.price if price else None
+    measured = below_cost(
+      held=held, owed=owed, cost=cost, price=known, minor_unit=self.policy.minor_unit
+    )
+    if measured is None:
       self.unvalued_holding(event, asset, quantity=quantity, cost=cost)
       return
     self.unmeasured.pop(asset, None)
-    self.remember(asset, debts, price.price if price and held >= 0 else None)
+    self.remember(asset, debts, known if held >= 0 else None)
+    # The same amount, as the lots will give it back.
     written_down = self.due(asset)
     if not before and not written_down:
       return

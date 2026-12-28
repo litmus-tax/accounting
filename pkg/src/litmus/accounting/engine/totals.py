@@ -58,8 +58,8 @@ class Totals:
     """Net basis per key, exact (the open-lot rows read it)."""
     self.cost = ZERO
     """Net basis of every key, exact (the cost identity reads it)."""
-    self.keys: dict[str, set[LotKey]] = {}
-    """Every key an asset was ever held under."""
+    self.keys: dict[str, tuple[LotKey, ...]] = {}
+    """Every key an asset was ever held under, each once; never changed in place, so a fork shares them."""
     self.shortfalls: dict[str, Decimal] = {}
     """Net shortfall per asset, exact: over its open lots, and what it is owed when the engine adds it."""
     self.touched: set[str] = set()
@@ -71,7 +71,7 @@ class Totals:
     copy.totals = dict(self.totals)
     copy.costs = dict(self.costs)
     copy.cost = self.cost
-    copy.keys = {asset: set(keys) for asset, keys in self.keys.items()}
+    copy.keys = dict(self.keys)
     copy.shortfalls = dict(self.shortfalls)
     copy.touched = set(self.touched)
     return copy
@@ -79,7 +79,7 @@ class Totals:
   def change(self, key: LotKey, held: Decimal, now: Decimal, cost: Decimal):
     """A lot under `key` went from `held` to `now` units and its basis changed by `cost`, exactly."""
     if key not in self.totals:
-      self.keys.setdefault(key[1], set()).add(key)
+      self.keys[key[1]] = (*self.keys.get(key[1], ()), key)
     self.touched.add(key[1])
     self.totals[key] = EXACT.add(self.totals.get(key, ZERO), EXACT.subtract(now, held))
     self.costs[key] = EXACT.add(self.costs.get(key, ZERO), cost)

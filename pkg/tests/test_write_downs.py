@@ -10,6 +10,7 @@ import pytest
 from litmus.accounting import FixedPricing, codec, run, validate
 from litmus.accounting.cli import main
 from litmus.accounting.engine import calculation
+from litmus.accounting.engine.write_downs import below_cost
 from litmus.accounting.model import (
   CostMethod,
   Event,
@@ -537,6 +538,64 @@ def test_example_and_cli_summary(capsys: pytest.CaptureFixture[str]):
   assert result.complete
 
 
+@pytest.mark.parametrize('minor_unit', [None, 2])
+@pytest.mark.parametrize('price', ['120', '200', '0', None])
+def test_a_coin_sold_beyond_its_records_is_not_measured(
+  price: str | None, minor_unit: int | None
+):
+  """Held below zero, records are missing: no price shows a loss, whatever it is, and `below_cost` tells a caller the same."""
+  result = books(
+    [
+      swap('buy', '2026-01-05', 'X', '10', '-1000'),
+      swap('sell', '2026-01-10', 'X', '-15', '1500'),
+    ],
+    [close('2026-01-31', **({} if price is None else {'X': price}))],
+    lower(minor_unit=minor_unit),
+  )
+  assert written_down(result) == {} and result.valued_holdings == ()
+  [row] = [r for r in result.open_rows if r.asset == 'X']
+  assert row.quantity == -5
+  assert (
+    below_cost(
+      held=row.quantity,
+      owed=D(0),
+      cost=row.cost,
+      price=None if price is None else D(price),
+      minor_unit=minor_unit,
+    )
+    == 0
+  )
+
+
+@pytest.mark.parametrize(
+  ('held', 'owed', 'cost', 'price', 'expected'),
+  [
+    ('10', '0', '1000', '60', '400'),
+    ('10', '0', '1000', '140', '0'),
+    ('10', '4', '600', '60', '240'),
+    ('0', '10', '-1000', '140', '400'),
+    ('10', '0', '1000', '0', '1000'),
+    ('10', '0', '1000', None, None),
+    ('10', '0', '0.001', None, '0'),
+    ('10', '0', '0', None, '0'),
+    ('0', '10', '-1000', None, None),
+    ('-1', '0', '-100', '200', '0'),
+  ],
+)
+def test_the_rule_on_its_own(
+  held: str, owed: str, cost: str, price: str | None, expected: str | None
+):
+  """A fall, a rise, a debt either way, a worthless coin; without a price nothing is known, unless no price could show a loss."""
+  found = below_cost(
+    held=D(held),
+    owed=D(owed),
+    cost=D(cost),
+    price=None if price is None else D(price),
+    minor_unit=2,
+  )
+  assert found == (None if expected is None else D(expected))
+
+
 # Random histories -------------------------------------------------------------
 
 COINS = ('X', 'Y')
@@ -686,6 +745,12 @@ class Watched(calculation.Engine):
       if quantity is None:
         continue
       loss = max(D(0), cost - quantity * price.price)
+      debts = [d for d in self.liabilities.values() if d.asset == asset]
+      owed = sum((d.quantity for d in debts if d.quantity > 0), D(0))
+      told = below_cost(
+        held=quantity + owed, owed=owed, cost=cost, price=price.price, minor_unit=None
+      )
+      assert told is not None and abs(told - loss) < D('1e-12')
       assert abs(self.written_down.get(asset, D(0)) - loss) < D('1e-12')
       self.last[asset] = price.price
       self.mixed.discard(asset)

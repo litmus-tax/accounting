@@ -41,5 +41,5 @@
 | `engine/totals.py` | A lot book's exact quantities: per-key running totals of quantity and basis, each asset's shortfall, and the 1e-18 quantity net (policy 05 rule 20.3). | `engine`, `model`, `pricing` |
 | `engine/transfers.py` | Transfers: linked pairs at carried basis, unlinked ones by their boundary basis, sides in opaque compartments routed to their positions, income before transfers. | `engine`, `model`, `pricing` |
 | `engine/valuations.py` | Open perpetual positions at fair value: measuring each at a valuation's marks, and booking every change in its carrying amount; the primitive write-downs share. | `engine`, `model`, `pricing` |
-| `engine/write_downs.py` | Coins at the lower of cost and market: comparing each with its cost at a holding valuation, and giving back, after each event, what belonged to the units that left. | `engine`, `model`, `pricing` |
+| `engine/write_downs.py` | Coins at the lower of cost and market: the rule on its own (`below_cost`), comparing each with its cost at a holding valuation, and giving back, after each event, what belonged to the units that left. | `engine`, `model`, `pricing` |
 <!-- structure:end -->

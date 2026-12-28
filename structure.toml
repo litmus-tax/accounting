@@ -39,7 +39,7 @@ __init__ = ["engine", "pricing"]
 "engine/records.py" = { doc = "A lot book's records: the working `OpenLot`, `Consumed` and `Applied`, the HIFO rank, and exact allocation of a lot's origins; and the working `OpenLiability`." }
 "engine/perps.py" = { doc = "Open perpetual positions on a settled basis: fill pairing, entry basis per `perp_cost_method`, realized P&L in the settlement asset, and the carrying amount a reduction releases." }
 "engine/valuations.py" = { doc = "Open perpetual positions at fair value: measuring each at a valuation's marks, and booking every change in its carrying amount; the primitive write-downs share." }
-"engine/write_downs.py" = { doc = "Coins at the lower of cost and market: comparing each with its cost at a holding valuation, and giving back, after each event, what belonged to the units that left." }
+"engine/write_downs.py" = { doc = "Coins at the lower of cost and market: the rule on its own (`below_cost`), comparing each with its cost at a holding valuation, and giving back, after each event, what belonged to the units that left." }
 "engine/totals.py" = { doc = "A lot book's exact quantities: per-key running totals of quantity and basis, each asset's shortfall, and the 1e-18 quantity net (policy 05 rule 20.3)." }
 "engine/remaining.py" = { doc = "What the books hold at cost without prices: the cost identity after each group and the open-lot rows at `as_of`." }
 "engine/operations.py" = { doc = "Structural checks and stable causal ordering for generic basis operations." }
