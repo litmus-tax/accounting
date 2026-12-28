@@ -83,7 +83,7 @@ See [policy.md](policy.md).
 
 ### `Ledger`
 
-`{events, links?, policy?, prices?, valuations?}`: the CLI document. `events` holds atomic groups (arrays of events) and bare events (groups of one). `prices` is a list of `PriceRecord` used through `TablePricing`: the prices the events need, the latest at or before the requested time on its UTC day. A day without a row is a gap; nothing is carried to a later day (the caller chooses each day's price, policy 05 rules 1.5 and 39.10). Since 0.12 there is no `max_age` and no `grid`.
+`{events, links?, policy?, prices?, valuations?, holding_valuations?}`: the CLI document. `events` holds atomic groups (arrays of events) and bare events (groups of one). `prices` is a list of `PriceRecord` used through `TablePricing`: the prices the events need, the latest at or before the requested time on its UTC day. A day without a row is a gap; nothing is carried to a later day (the caller chooses each day's price, policy 05 rules 1.5 and 39.10). Since 0.12 there is no `max_age` and no `grid`.
 
 ### `Valuation` and `Mark`
 
@@ -93,6 +93,14 @@ See [policy.md](policy.md).
 2. `Mark` is `{instrument, settles_in, price, rate, source, observed_at?}`: what one unit of size is worth, in `settles_in`, and the reporting-currency price of `settles_in` that converts it. It names no compartment, because an instrument has one mark. `source` is the caller's word for where the price came from and `observed_at` when the two prices were observed; the engine copies both to the rows it values and reads neither.
 3. The mark and its rate are both the caller's, so a valuation asks nothing of `Pricing`: its rates are on the `valued` rows, not among `Result.prices`. The caller chooses the day of both: a year that ends west of UTC ends on the next UTC day, and is still measured at the prices of its own last day.
 4. A valuation under `settled`, with a naive `time`, a price or rate that is not positive, a rate other than 1 for the reporting currency itself, or two marks for one `(instrument, settles_in)` is an `invalid_event`; one whose id is taken is a `duplicate_id`. It is not applied at all.
+
+### `HoldingValuation` and `HoldingPrice`
+
+`Ledger.holding_valuations` (and `run(holding_valuations=...)`) lists the instants at which coins are compared with their cost, only under `Policy.spot_valuation` `lower_of_cost_and_market` ([policy.md](policy.md#coins-at-the-lower-of-cost-and-market)). It is a list of its own because a `Valuation` asks a mark for every open position.
+
+1. `HoldingValuation` is `{id, time, prices}`. `id` is unique across events and valuations of either kind, and its rows carry it as their `event`.
+2. `HoldingPrice` is `{asset, price, source, observed_at?}`: what one unit is worth in the functional currency. Like a mark it is the caller's, asks nothing of `Pricing`, and `source` and `observed_at` are copied to the rows it values and never read. `price` may be zero, which says the coin is worthless; a price that is missing is left out.
+3. A holding valuation under `cost`, with a naive `time`, a negative price or two prices for one asset is an `invalid_event`; one whose id is taken is a `duplicate_id`. It is not applied at all.
 
 ## Output
 
@@ -113,7 +121,8 @@ See [policy.md](policy.md).
 | `journal` | The double entry of every booked event (`JournalLine`), balanced per event after rounding (policy 05 rule 29). |
 | `open_rows` | What is still held at cost at the end of the run, its `as_of` (`OpenRow`, policy 05 term 14). |
 | `valued` | Each open position each valuation measured, in booking order (`ValuedPosition`). |
-| `complete` | False when any leg was left unbooked, a position could not be valued, or the cost identity failed after a group or a valuation. |
+| `valued_holdings` | Each coin each holding valuation wrote down, wrote back or lacked a price for, in booking order (`ValuedHolding`). |
+| `complete` | False when any leg was left unbooked, a position or a coin could not be valued, or the cost identity failed after a group or a valuation. |
 
 ### `Lot`
 
@@ -132,6 +141,7 @@ See [policy.md](policy.md).
 | `holding` | lot key `(compartment, asset)`: compartment `null` under global scope; the functional currency too | acquisitions and lots opened (debit), disposals at cost and moves out (credit) |
 | `liability` | `(liability compartment, asset)` | borrows, accruals and settlement shortfalls (credit), repayments at the basis released (debit) |
 | `position` | `(compartment, instrument)` | the change of an open position's carrying amount at a valuation, and its release when the position is reduced (only at fair value). A debit balance is an asset, a credit balance a liability |
+| `write_down` | asset, no compartment | how far a coin is written down below its cost: the change at a holding valuation, and what an event gives back (only at the lower of cost and market). A credit balance that reduces the holdings |
 | `realized` | `(compartment, asset)` of the realized row | gains (credit), losses (debit); equal to `Realized.pnl` |
 | `income`, `expense` | `label` | flows; equal to `Flow.value` |
 | `external` | `(compartment, asset)` | unlinked transfers across the books' boundary; capitalized costs not paid in the ledger |
@@ -149,6 +159,7 @@ Lines are rounded by running total per account `(account, compartment, asset, la
 | `opaque` | one per opaque position whose cost or contents are not zero | its units | its remaining cost |
 | `liability` | one per open liability, `compartment` the liability compartment | what is owed | its carrying value (cost, rule 9.4) |
 | `position` | one per open perpetual position, `asset` the instrument | its signed size | its entry basis in `settles_in`, signed like the size (not money, never rounded) |
+| `write_down` | one per coin written down, `compartment` null | 0 | minus its write-down; the coin's `holding` rows keep their full cost |
 
 `carrying` is a position's carrying amount in the functional currency, negative for a liability: its `position` account's balance, zero unless it was measured at [fair value](policy.md#perpetuals-at-fair-value), and always zero on the other kinds.
 
@@ -156,7 +167,7 @@ Holdings, opaque positions and liabilities are sorted by key, then positions. A 
 
 ### The cost identity
 
-After every atomic group and every valuation the engine checks, without prices (policy 05 rule 39.5.1): assets at cost (the lot book's exact basis, opaque positions included, plus the functional currency's holding lines) + open positions at their carrying amounts, signed − liabilities at carrying value = net contributions (the `external` journal account) + realized P&L + income − expenses. It is the journal's trial balance read from the engine's own state. A group that opens or changes a difference is a `cost_identity` exception naming the group's last event, with the `difference` and its `change`; the result is incomplete.
+After every atomic group and every valuation the engine checks, without prices (policy 05 rule 39.5.1): assets at cost (the lot book's exact basis, opaque positions included, plus the functional currency's holding lines, less the write-downs of coins) + open positions at their carrying amounts, signed − liabilities at carrying value = net contributions (the `external` journal account) + realized P&L + income − expenses. It is the journal's trial balance read from the engine's own state. A group that opens or changes a difference is a `cost_identity` exception naming the group's last event, with the `difference` and its `change`; the result is incomplete.
 
 ### `PerpPosition`
 
@@ -166,13 +177,17 @@ After every atomic group and every valuation the engine checks, without prices (
 
 `{event, time, compartment, instrument, settles_in, size, entry, mark, source, observed_at, rate, before, change, carrying}`: one open position measured at one valuation, `event` being the valuation's id. `carrying = (size × mark − entry) × rate` and `change = carrying − before`; the three money fields are rounded with the journal's `position` account, and the identity holds on the rounded row. What a reduction gives back between valuations is not here: it is the `fair_value` flow of the fill's event.
 
+### `ValuedHolding`
+
+`{event, time, asset, quantity, cost, price, source, observed_at, before, change, written_down, unmeasured_since}`: one coin compared with its cost at one holding valuation, over every compartment. `quantity` and `cost` are net of what is owed. `written_down = max(0, cost − quantity × price)` and `before` are positive; `change = before − written_down` is what was booked, income when positive. There is a row where either is not zero, and where a price was missing: then `price` is null, nothing changes and `unmeasured_since` is the first valuation of the run without one. What an event gives back between valuations is not here: it is the `write_down` flow of that event.
+
 ### `Realized`
 
 `{event, time, asset, compartment, quantity, proceeds, cost, pnl, lots, fees}`. `quantity` is negative for a disposal and positive for a cover; `proceeds` is the value received (or paid for a cover), net of `fees`; `cost` is the basis released; `pnl = proceeds - cost`. `fees` is non-zero only under `fee_treatment: capitalize`.
 
 ### `Flow`
 
-`{event, time, asset, compartment, quantity, value, kind, fee, label, instrument}`. `value` is always positive; `kind` is `income` or `expense`. `instrument` names the perpetual position whose reduction the engine realized (`realized_pnl` on a `notional` compartment), or whose carrying amount changed (`fair_value`), else `null`. A `fair_value` flow has `asset` the settlement asset and `quantity` 0, because no asset moved: never divide its value by its quantity.
+`{event, time, asset, compartment, quantity, value, kind, fee, label, instrument}`. `value` is always positive; `kind` is `income` or `expense`. `instrument` names the perpetual position whose reduction the engine realized (`realized_pnl` on a `notional` compartment), or whose carrying amount changed (`fair_value`), else `null`. A `fair_value` flow has `asset` the settlement asset and `quantity` 0, because no asset moved: never divide its value by its quantity. A `write_down` flow has `quantity` 0 too, `asset` the coin and `compartment` null: the comparison is over all of them, so no compartment has a share.
 
 ### `Move`
 
@@ -201,6 +216,7 @@ After every atomic group and every valuation the engine checks, without prices (
 | `unbalanced` | an event's journal does not balance before rounding | yes |
 | `cost_identity` | after a group, assets at cost minus liabilities differ from contributions plus realized P&L plus income minus expenses (above); reported where the difference opens or changes | yes |
 | `unvalued_position` | an open position a valuation could not measure (no mark, or a mark in another settlement asset); it keeps its carrying amount, and `detail` names `compartment`, `instrument` and `settles_in` | yes |
+| `unvalued_holding` | a coin that could be worth less than its cost had no price at a holding valuation; it keeps its write-down, one item per unbroken run, `detail` names `asset` | yes |
 | `quantity_residue` | information: a take or change would have left a holding nonzero but smaller than 1e-18; treated as zero (policy 05 rule 20.3), `detail` names `asset`, `compartment` and `residue` | no |
 
 ## Ordering (contract)
@@ -209,7 +225,7 @@ After every atomic group and every valuation the engine checks, without prices (
 2. Within an event: borrow legs, then trade legs, then perpetual fills, then income legs, then transfer legs, then repay legs, then expense legs, then fee legs. Borrows first and repays after transfers let a borrow-swap or swap-repay event book in one go. Income before transfers lets a withdrawal's `performance` leg (the excess over an opaque compartment's replayed balance) be recognised before the transfer takes the units out (policy 05 rule 14.3).
 3. A linked pair is booked once, when the earlier of its two events is processed (ties in input order), at that event's time, after the income legs of both events (each valued at its own event's time); `Move.time` records it. When the destination's clock runs ahead of the source's, the lots leave the source at the destination's time, so a disposal in the destination between the two timestamps finds them.
 4. Shortness is checked after each atomic group (policy 05 rule 6.3): a holding outside `position_assets` (or a notional scope) that is negative after the group is one `negative_position` item, on the group's last event that touched it; a liability a repay or interest reversal took below zero and that is still negative after the group is one `negative_liability` item. A holding that goes short and back within a group raises nothing; the short lot it opened in between is closed by the inflow as any short is. A rollover output into a holding that was short before the group is refused (`unbooked`, as before); into one the group itself made short, it is booked and the short is delivered from it (closed against the output lots, realizing what the short was sold for less the basis carried). A group's events at different times, or split by a dependency on a later event, are booked as one group per contiguous run of the same time.
-5. A valuation is applied after every event at or before its instant, and before the next one.
+5. A valuation is applied after every event at or before its instant, and before the next one; at one instant, valuations of positions come before those of holdings.
 
 ## Semantics worth knowing
 
@@ -228,7 +244,7 @@ This section says what portfolio hands the engine, and why the line between them
 
 1. **Accounting logic lives only in this engine:** choosing lots, cost basis, realized P&L, recognising income and expense, carrying liabilities at cost, carrying basis across internal moves and position changes, what is still held at cost at `as_of` (the open-lot rows), and rounding money.
 2. **Portfolio only selects, maps, prices and values.** It selects the inputs (imported records, links, corrections in force), maps natures to engine operations by the one table below, supplies the prices events need, runs the engine and sums its rows. It also keeps the live layer (NAV and mark-to-market P&L every day, without the engine) and joins it with a revision's realized results and open-lot rows into unrealized P&L. It never computes cost, realized P&L or a flow.
-3. **The engine values nothing at market** (owner, 2026-10-03), except open perpetual positions when the policy says so and the caller hands it the instants and the marks (owner, 2026-12-23; [policy.md](policy.md#perpetuals-at-fair-value)). It uses a price only where an event needs a value: a trade at trade time, income and expense at receipt or payment, a fee paid in a coin, a transfer across the boundary, a redemption out of an opaque compartment, a basis allocation across outputs, a perp result in the settlement asset. It takes no grid of instants and computes no market value, unrealized P&L or NAV.
+3. **The engine values nothing at market** (owner, 2026-10-03), except open perpetual positions when the policy says so and the caller hands it the instants and the marks (owner, 2026-12-23; [policy.md](policy.md#perpetuals-at-fair-value)), and coins worth less than their cost on the same terms ([policy.md](policy.md#coins-at-the-lower-of-cost-and-market)). It uses a price only where an event needs a value: a trade at trade time, income and expense at receipt or payment, a fee paid in a coin, a transfer across the boundary, a redemption out of an opaque compartment, a basis allocation across outputs, a perp result in the settlement asset. It takes no grid of instants and computes no market value, unrealized P&L or NAV.
 4. Units never book, and the app, the CLI and third parties never compute a policy-dependent figure: they show what portfolio serves.
 
 *Why:* valuation was computed twice. The engine valued holdings on a daily grid from a price table portfolio settled for it, while portfolio valued the same holdings for live views with the full rules (a peg fallback, the first available price, LP and vault receipts from daily component snapshots, a label on each value), so the books and `state?at=` could disagree on one day's value. Booking needs no market value of holdings: realized results need prices only at events, and unrealized P&L is a measurement, not an entry. Its two halves are known in two places, the remaining cost only in the engine and the value only in valuation; each computes its half, and their difference needs neither to know the other's rules.

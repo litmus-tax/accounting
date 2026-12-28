@@ -6,7 +6,7 @@ rows at the end of the run, its `as_of`.
 The identity is the journal's trial balance read from the engine's own state:
 assets at cost (the lot book's basis, opaque positions included, and the
 functional currency's holding lines) plus open positions at their carrying
-amounts, signed, minus liabilities at carrying value equal net contributions
+amounts, signed, less the write-downs of coins below their cost, minus liabilities at carrying value equal net contributions
 (the `external` account) plus realized P&L plus income minus expenses (the
 result rows). A position that was never measured at fair value carries zero.
 """
@@ -48,6 +48,7 @@ class Identity:
     book: LotBook,
     journal: Journal,
     positions: Decimal,
+    written_down: Decimal,
     liabilities: Iterable[Decimal],
     realized: Sequence[Realized],
     flows: Sequence[Flow],
@@ -62,6 +63,7 @@ class Identity:
       journal: The journal, whose functional-currency holding lines and
         `external` account it reads.
       positions: The open positions' carrying amounts, summed with their signs.
+      written_down: The write-downs of coins below their cost, summed.
       liabilities: Each open liability's carrying value.
       realized: Every realized row so far.
       flows: Every flow so far.
@@ -72,7 +74,7 @@ class Identity:
     for flow in flows[self.flows :]:
       self.earned += flow.value if flow.kind == 'income' else -flow.value
     self.flows = len(flows)
-    assets = book.cost + journal.held_cash
+    assets = book.cost + journal.held_cash - written_down
     owed = sum(liabilities, ZERO)
     contributions = -journal.totals.get('external', ZERO)
     difference = assets + positions - owed - (contributions + self.gains + self.earned)
@@ -88,11 +90,12 @@ class Identity:
     if abs(difference - self.reported) <= bound:
       return None
     change = difference - self.reported
+    less = f' (written down by {written_down})' if written_down else ''
     self.reported = ZERO if abs(difference) <= bound else difference
     return ExceptionItem(
       'cost_identity',
       event,
-      f'after {event}: assets at cost {assets} plus open positions {positions} '
+      f'after {event}: assets at cost {assets}{less} plus open positions {positions} '
       f'minus liabilities {owed} differ from '
       f'contributions {contributions} plus realized {self.gains} plus income less '
       f'expenses {self.earned} by {difference} (policy 05 rule 39.5.1)',
@@ -107,13 +110,14 @@ def open_rows(
   liabilities: Sequence[Liability],
   positions: Sequence[PerpPosition],
   carrying: Mapping[tuple[str, str], Decimal],
+  written_down: Mapping[str, Decimal],
   contents: Mapping[LotKey, Mapping[str, Decimal]],
 ) -> list[OpenRow]:
   """
   The open-lot rows at the end of the run (term 14): quantity and basis per lot
   key, the functional currency's from its journal lines, every opaque position
   whose contents are not empty even with no cost left, each liability at its
-  carrying value, and each open position at its entry basis and carrying amount.
+  carrying value, and each open position at its entry basis and carrying amount; then each coin's write-down below its cost, over every lot key.
 
   Args:
     book: The lot book.
@@ -121,6 +125,7 @@ def open_rows(
     liabilities: The open liabilities.
     positions: The open perpetual positions.
     carrying: Carrying amounts by `(compartment, instrument)`; absent, zero.
+    written_down: Write-downs by asset, positive.
     contents: Each opaque position's lot key and its event-implied contents.
   """
   fc = journal.cash
@@ -166,5 +171,15 @@ def open_rows(
       carrying=carrying.get((position.compartment, position.instrument), ZERO),
     )
     for position in positions
+  ]
+  rows += [
+    OpenRow(
+      kind='write_down',
+      compartment=None,
+      asset=asset,
+      quantity=ZERO,
+      cost=amount.copy_negate(),
+    )
+    for asset, amount in sorted(written_down.items())
   ]
   return rows

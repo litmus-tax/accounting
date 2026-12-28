@@ -8,8 +8,9 @@ from datetime import datetime
 from decimal import Decimal
 
 from litmus.accounting.engine.arithmetic import shares
-from litmus.accounting.engine.core import Finding, OpenLiability
+from litmus.accounting.engine.core import Finding
 from litmus.accounting.engine.perps import fills
+from litmus.accounting.engine.records import OpenLiability
 from litmus.accounting.engine.totals import EXACT
 from litmus.accounting.engine.valuations import Valuations
 from litmus.accounting.model import (
@@ -115,9 +116,7 @@ class Booking(Valuations):
     against it (rule 9.4).
     """
     liability = self.settlement(event, leg)
-    released = liability.cost * leg.quantity / liability.quantity
-    liability.quantity -= leg.quantity
-    liability.cost -= released
+    released = self.release(liability, leg.quantity)
     liability.updated = event.time
     self.realize_liability(
       event, liability, quantity=leg.quantity, given=-value, released=released

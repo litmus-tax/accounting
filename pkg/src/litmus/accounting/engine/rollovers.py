@@ -9,7 +9,7 @@ from decimal import Decimal
 from litmus.accounting.engine.arithmetic import difference, exact_sum
 from litmus.accounting.engine.records import split_origins
 from litmus.accounting.engine.totals import crumb
-from litmus.accounting.engine.totals import EXACT, LotKey
+from litmus.accounting.engine.totals import EXACT, ZERO, LotKey
 from litmus.accounting.engine.transfers import Transfers
 from litmus.accounting.model import (
   Event,
@@ -87,6 +87,8 @@ class Rollovers(Transfers):
       self.key(event.legs[item.leg]) for item in (*operation.inputs, *operation.outputs)
     )
     consumed: list[RolloverSlice] = []
+    shortfalls: list[Decimal] = []
+    """What each consumed slice was worth below its cost when last measured."""
     created: list[RolloverSlice] = []
     reason: str | None = None
     for item in operation.inputs:
@@ -98,6 +100,7 @@ class Rollovers(Transfers):
           reason = 'functional currency has no selectable lots'
           break
         cost = -leg.quantity
+        shortfalls.append(ZERO)
         consumed.append(
           RolloverSlice(
             item.leg,
@@ -128,6 +131,7 @@ class Rollovers(Transfers):
       for lot, quantity, cost in book.take(
         key, -leg.quantity, selected=item.lots, exact_basis=True
       ):
+        shortfalls.append(lot.shortfall)
         consumed.append(
           RolloverSlice(item.leg, lot.id, quantity, cost, lot.acquired, lot.origins)
         )
@@ -155,6 +159,7 @@ class Rollovers(Transfers):
     allocations = shares
     inherited_remaining = [piece.cost for piece in consumed]
     origin_remaining = [piece.origins for piece in consumed]
+    shortfalls_remaining = list(shortfalls)
     capital_remaining = operation.capitalized_costs
     for output_index, item in enumerate(operation.outputs):
       leg = event.legs[item.leg]
@@ -165,6 +170,8 @@ class Rollovers(Transfers):
       )
       capital_remaining = difference(capital_remaining, capital)
       capital_piece_remaining = capital
+      # The shortfall of a slice whose units round to none goes with the next one.
+      waiting = ZERO
       quantity_remaining = leg.quantity
       # The largest basis share receives quantity residue, so a tiny final
       # source slice can never lose its nonzero basis through a zero quantity.
@@ -188,6 +195,14 @@ class Rollovers(Transfers):
           if final_output
           else split_origins(piece.origins, allocation, inherited)
         )
+        shortfall = (
+          shortfalls_remaining[index]
+          if final_output
+          else shortfalls[index] * allocation
+        )
+        shortfalls_remaining[index] = EXACT.subtract(
+          shortfalls_remaining[index], shortfall
+        )
         origin_remaining[index] = tuple(
           replace(origin, cost=difference(origin.cost, used.cost))
           for origin, used in zip(origin_remaining[index], origins)
@@ -203,6 +218,7 @@ class Rollovers(Transfers):
         acquired = (
           piece.acquired if operation.acquisition_date == 'carry' else event.time
         )
+        waiting = EXACT.add(waiting, shortfall)
         if quantity == 0:
           continue
         lot = book.open(
@@ -213,7 +229,9 @@ class Rollovers(Transfers):
           event=event.id,
           origins=origins,
           exact_basis=True,
+          shortfall=waiting,
         )
+        waiting = ZERO
         created.append(
           RolloverSlice(item.leg, lot.id, quantity, cost, acquired, origins)
         )

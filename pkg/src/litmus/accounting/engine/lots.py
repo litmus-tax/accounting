@@ -128,11 +128,14 @@ class LotBook:
     event: str,
     origins: tuple[Origin, ...] | None = None,
     exact_basis: bool = False,
+    shortfall: Decimal = ZERO,
   ) -> OpenLot:
     """
     Open a lot. Under average cost it is merged into the key's single pool, which
-    keeps the pool's original `acquired` and `event`.
+    keeps the pool's original `acquired` and `event`. Units that were already
+    held bring their `shortfall`.
     """
+    self.tally.shift(key[1], shortfall)
     if not self.origins:
       origins = ()
     elif origins is None:
@@ -146,6 +149,7 @@ class LotBook:
       basis = pool.cost
       pool.cost = exact_sum((pool.cost, cost)) if pool.exact_basis else pool.cost + cost
       self.tally.change(key, held, pool.quantity, EXACT.subtract(pool.cost, basis))
+      pool.shortfall = EXACT.add(pool.shortfall, shortfall)
       pool.origins += origins
       if self.origins and not pool.exact_basis:
         pool.origins = split_origins(pool.origins, Decimal(1), pool.cost)
@@ -160,6 +164,7 @@ class LotBook:
       event=event,
       origins=origins,
       exact_basis=exact_basis,
+      shortfall=shortfall,
     )
     self.tally.change(key, ZERO, lot.quantity, cost)
     if self.method == 'hifo':
@@ -182,7 +187,7 @@ class LotBook:
     Carve `|quantity|` out of the lots under `key` in cost-method order. Returns
     `(lot, quantity taken, basis released)` per lot touched; emptied lots are
     removed. Takes less than asked when the key holds less, unless the
-    quantity net applies (`net`).
+    quantity net applies (`net`). Each lot returned carries the shortfall that left with it.
     """
     lots = self.lots.get(key, [])
     start = self.tally.exact(key)
@@ -208,7 +213,15 @@ class LotBook:
       signed = take if lot.quantity > 0 else take.copy_negate()
       share = lot.cost if lot.exact_basis and take == held else lot.cost * take / held
       origins = split_origins(lot.origins, take / held, share) if self.origins else ()
-      consumed = replace(lot, quantity=signed, cost=share, origins=origins)
+      lost = lot.shortfall
+      if lost and take != held:
+        lost = lost * take / held
+      consumed = replace(
+        lot, quantity=signed, cost=share, origins=origins, shortfall=lost
+      )
+      if lost:
+        lot.shortfall = EXACT.subtract(lot.shortfall, lost)
+        self.tally.shift(key[1], lost.copy_negate())
       if self.origins:
         lot.origins = tuple(
           replace(origin, cost=difference(origin.cost, used.cost))
@@ -276,9 +289,11 @@ class LotBook:
         )
       else:
         origins = consumed.origins + lot.origins
-      consumed = replace(consumed, cost=share, origins=origins)
+      lost = EXACT.add(consumed.shortfall, lot.shortfall)
+      consumed = replace(consumed, cost=share, origins=origins, shortfall=lost)
+      self.tally.shift(key[1], lot.shortfall.copy_negate())
       self.tally.change(key, lot.quantity, ZERO, lot.cost.copy_negate())
-      lot.quantity, lot.cost, lot.origins = ZERO, ZERO, ()
+      lot.quantity, lot.cost, lot.origins, lot.shortfall = ZERO, ZERO, (), ZERO
     return consumed, take, share
 
   def close(self, key: LotKey, quantity: Decimal) -> Consumed:
@@ -350,6 +365,7 @@ class LotBook:
         event=lot.event,
         origins=lot.origins,
         exact_basis=lot.exact_basis,
+        shortfall=lot.shortfall,
       )
       for (lot, _, share), signed in zip(taken, moved)
     ]

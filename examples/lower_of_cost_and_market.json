@@ -1,0 +1,45 @@
+{
+  "schema_version": "0.15",
+  "policy": {
+    "cost_method": "fifo",
+    "lot_scope": "global",
+    "functional_currency": "EUR",
+    "minor_unit": 2,
+    "spot_valuation": "lower_of_cost_and_market"
+  },
+  "events": [
+    {
+      "id": "buy",
+      "time": "2026-03-10T10:00:00Z",
+      "legs": [
+        { "asset": "ETH", "quantity": "10", "compartment": "exchange", "tag": "trade" },
+        { "asset": "EUR", "quantity": "-1000", "compartment": "exchange", "tag": "trade" }
+      ]
+    },
+    {
+      "id": "sell-half",
+      "time": "2026-11-15T10:00:00Z",
+      "legs": [
+        { "asset": "ETH", "quantity": "-5", "compartment": "exchange", "tag": "trade" },
+        { "asset": "EUR", "quantity": "350", "compartment": "exchange", "tag": "trade" }
+      ]
+    }
+  ],
+  "holding_valuations": [
+    {
+      "id": "write_down:2026-10-31",
+      "time": "2026-10-31T22:59:59.999Z",
+      "prices": [{ "asset": "ETH", "price": "80", "source": "market", "observed_at": "2026-10-31T00:00:00Z" }]
+    },
+    {
+      "id": "write_down:2026-11-30",
+      "time": "2026-11-30T22:59:59.999Z",
+      "prices": [{ "asset": "ETH", "price": "65", "source": "market", "observed_at": "2026-11-30T00:00:00Z" }]
+    },
+    {
+      "id": "write_down:2026-12-31",
+      "time": "2026-12-31T22:59:59.999Z",
+      "prices": [{ "asset": "ETH", "price": "80", "source": "market", "observed_at": "2026-12-31T00:00:00Z" }]
+    }
+  ]
+}

@@ -47,10 +47,12 @@ The journal export maps the engine's balanced journal to an accountant's chart, 
     | 4 | `liability.debt` | `liability` in a `liability` compartment | Deuda DeFi (USDe) | 5210 Deuda DeFi | 5210 |
     | 5 | `liability.settlement` | `liability` of a negative settlement balance | — | 5211 Deuda en plataformas | 5211 |
     | 5b | `position.asset`, `position.liability` | `position`: an open perpetual at fair value, by the sign of each position's balance | — | 5590 / 5595 Derivados financieros a corto plazo | 5590 / 5595 |
+    | 5c | `write_down.asset` | `write_down`: how far a coin is written down below its cost, a credit against its holdings | — | not chosen | not chosen |
     | 6 | `realized.gain`, `realized.loss` | `realized` of a `crypto` or `stablecoin` asset, by side | Trading | 769 / 669 Resultado trading | 771 / 671 |
     | 7 | `realized.fx_gain`, `realized.fx_loss` | `realized` of a `fiat` asset, by side | — | 768 / 668 Diferencias de cambio | 768 / 668 |
     | 8 | `income.trading`, `expense.trading` | flows labelled `realized_pnl`, `funding`, `performance` | Trading | 769 / 669 | 769 / 669 |
     | 8b | `income.fair_value`, `expense.fair_value` | flows labelled `fair_value`, by side | — | 763 / 663 Variaciones de valor razonable | 763 / 663 |
+    | 8c | `expense.write_down`, `income.write_down` | flows labelled `write_down`, by side | — | not chosen | not chosen |
     | 9 | `expense.fee` | flows labelled `fee`, `gas`, `transfer_fee`; `fee_rebate` credits it | Comisiones | 626 Comisiones | 626 |
     | 10 | `expense.interest` | flows labelled `interest` | — | 6624 Intereses de deudas | 6624 |
     | 11 | `income.yield` | flows labelled `yield` | — | 7691 Rendimientos | 7691 |

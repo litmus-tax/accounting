@@ -1,7 +1,7 @@
 """
 Structural checks of a ledger that need no prices: invalid and duplicate
 events, dependencies, links (unknown events, conflicts, mismatches) and
-valuations; and the atomic groups the valid events are booked in.
+valuations of either kind; and the atomic groups the valid events are booked in.
 """
 
 from collections import deque
@@ -16,6 +16,7 @@ from litmus.accounting.model import (
   Events,
   ExceptionItem,
   Group,
+  HoldingValuation,
   Leg,
   Link,
   Policy,
@@ -277,19 +278,44 @@ def valuation_problems(valuation: Valuation, policy: Policy | None) -> list[str]
   return out
 
 
+def holding_valuation_problems(
+  valuation: HoldingValuation, policy: Policy | None
+) -> list[str]:
+  """Reasons a holding valuation is invalid, empty when fine."""
+  out: list[str] = []
+  if policy is not None and policy.spot_valuation == 'cost':
+    out.append(f'holding valuation under spot_valuation {policy.spot_valuation!r}')
+  if valuation.time.tzinfo is None:
+    out.append('naive timestamp')
+  seen: set[str] = set()
+  for price in valuation.prices:
+    name = f'price of {price.asset}'
+    if price.price < 0:
+      out.append(f'{name}: price must not be negative')
+    if price.observed_at is not None and price.observed_at.tzinfo is None:
+      out.append(f'{name}: naive observation time')
+    if price.asset in seen:
+      out.append(f'{name}: given twice')
+    seen.add(price.asset)
+  return out
+
+
 def checked_valuations(
-  valuations: Sequence[Valuation], *, policy: Policy | None, events: Collection[str]
-) -> tuple[deque[Valuation], list[ExceptionItem]]:
+  valuations: Sequence[Valuation | HoldingValuation],
+  *,
+  policy: Policy | None,
+  events: Collection[str],
+) -> tuple[deque[Valuation | HoldingValuation], list[ExceptionItem]]:
   """
   The valid valuations by time, ties in input order, and an item for each one
   refused. A refused valuation is not applied at all.
 
   Args:
-    valuations: The ledger's valuations.
-    policy: The run's policy; None to leave its `perp_valuation` unchecked.
+    valuations: The ledger's valuations, of positions and of holdings.
+    policy: The run's policy; None to leave its options unchecked.
     events: Every event id, which a valuation may not repeat.
   """
-  valid: list[Valuation] = []
+  valid: list[Valuation | HoldingValuation] = []
   refused: list[ExceptionItem] = []
   seen = set(events)
   for valuation in valuations:
@@ -303,7 +329,11 @@ def checked_valuations(
       )
       continue
     seen.add(valuation.id)
-    found = valuation_problems(valuation, policy)
+    found = (
+      valuation_problems(valuation, policy)
+      if isinstance(valuation, Valuation)
+      else holding_valuation_problems(valuation, policy)
+    )
     if found:
       refused.append(ExceptionItem('invalid_event', valuation.id, '; '.join(found)))
     else:
@@ -317,10 +347,13 @@ def validate(
   links: Sequence[Link] = (),
   *,
   valuations: Sequence[Valuation] = (),
+  holding_valuations: Sequence[HoldingValuation] = (),
   policy: Policy | None = None,
 ) -> list[ExceptionItem]:
   """Structural problems of a ledger, without prices. Empty when the ledger is well formed."""
   _, refused = checked_valuations(
-    valuations, policy=policy, events={event.id for _, event in members(events)}
+    (*valuations, *holding_valuations),
+    policy=policy,
+    events={event.id for _, event in members(events)},
   )
   return [*check(events, links).exceptions, *refused]

@@ -6,8 +6,9 @@ source. Output: open lots, open liabilities, open perpetual positions, realized
 PnL, income and expense flows, internal moves, a balanced double-entry journal,
 the open-lot rows at the end of the run (what is held at cost at its `as_of`),
 every price used, and an exceptions report. It values nothing at market but open
-perpetual positions, and those only when the policy says so and at the instants and
-marks the caller gives (`perp_valuation`): it asks for a price only where an event
+perpetual positions (`perp_valuation`) and coins worth less than they cost
+(`spot_valuation`), and those only when the policy says so and at the instants and
+prices the caller gives: it asks for a price only where an event
 needs a value, and checks its books with the cost identity, which needs no price
 (policy 05 rules 1.5 and 39.5.1). No venue concepts, no database, no fetching.
 
@@ -117,7 +118,10 @@ caller supplies the cash list, the fiat list, income vs expense by sign, the
 compartment granularity. A perpetual fill books nothing but the P&L its
 reduction realizes on a `notional` compartment (policy 05 rule 8), and, under
 `perp_valuation: fair_value`, the carrying amount it gives back
-([docs/policy.md](docs/policy.md#perpetuals-at-fair-value)). A compartment
+([docs/policy.md](docs/policy.md#perpetuals-at-fair-value)). Under `spot_valuation:
+lower_of_cost_and_market` a coin worth less than it cost is written down at the
+caller's instants, and what leaves gives its part back
+([docs/policy.md](docs/policy.md#coins-at-the-lower-of-cost-and-market)). A compartment
 in `Policy.opaque_compartments` is one position by value (policy 05 rule 14):
 coins moved in carry their basis into it, coins taken out are a redemption at
 market value that releases cost up to that value, the excess is `performance`

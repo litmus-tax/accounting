@@ -12,8 +12,8 @@ from typing_extensions import Literal
 
 from litmus.accounting.engine.journal import Journal
 from litmus.accounting.engine.lots import LotBook
-from litmus.accounting.engine.records import Applied
-from litmus.accounting.engine.totals import ZERO, LotKey, crumb
+from litmus.accounting.engine.records import Applied, OpenLiability
+from litmus.accounting.engine.totals import EXACT, ZERO, LotKey, crumb
 from litmus.accounting.engine.perps import PositionBook
 from litmus.accounting.model import (
   Event,
@@ -21,43 +21,14 @@ from litmus.accounting.model import (
   ExceptionItem,
   Flow,
   Leg,
-  Liability,
   Move,
   Policy,
   Realized,
   RolloverRecord,
+  ValuedHolding,
   ValuedPosition,
 )
 from litmus.accounting.pricing import PriceGap, Pricing, Valuer
-
-
-@dataclass
-class OpenLiability:
-  """Mutable working copy of a liability while the engine is running."""
-
-  id: str
-  asset: str
-  compartment: str
-  quantity: Decimal
-  cost: Decimal
-  label: str | None
-  opened: datetime
-  updated: datetime
-  event: str
-
-  def freeze(self) -> Liability:
-    """Snapshot as an output record."""
-    return Liability(
-      id=self.id,
-      asset=self.asset,
-      compartment=self.compartment,
-      quantity=self.quantity,
-      cost=self.cost,
-      label=self.label,
-      opened=self.opened,
-      updated=self.updated,
-      event=self.event,
-    )
 
 
 Watch = tuple[Literal['key', 'scope', 'liability'], tuple[str | None, str]]
@@ -91,6 +62,7 @@ class Core:
     self.moves: list[Move] = []
     self.rollovers: list[RolloverRecord] = []
     self.valued: list[ValuedPosition] = []
+    self.valued_holdings: list[ValuedHolding] = []
     self.scope_positions: dict[tuple[str, str], Decimal] = {}
     self.notional_scopes = {
       (scope.compartment, scope.asset) for scope in policy.notional_scopes
@@ -114,6 +86,8 @@ class Core:
     """Compartments booked as one position by value (policy 05 rule 14)."""
     self.contents: dict[str, dict[str, Decimal]] = {}
     """Per opaque compartment, its event-implied contents per asset: the sum of its legs so far (rule 14.5)."""
+    self.carried_in: dict[str, dict[str, Decimal]] = {}
+    """Per opaque position's asset, the shortfall each coin moved into it brought along."""
 
   def key(self, leg: Leg) -> LotKey:
     """Lot key for a leg under the policy's lot scope."""
@@ -314,6 +288,27 @@ class Core:
       )
     return self.liabilities[key]
 
+  def release(self, liability: OpenLiability, quantity: Decimal) -> Decimal:
+    """
+    Take `quantity` off what is owed and return the basis it releases, pro rata;
+    its shortfall leaves in the same proportion, all of it once nothing is owed.
+    """
+    owed = liability.quantity
+    released = liability.cost * quantity / owed if owed > 0 else Decimal(0)
+    liability.quantity -= quantity
+    liability.cost -= released
+    left = liability.quantity
+    shortfall = liability.shortfall
+    if shortfall and left > 0 and not crumb(left):
+      shortfall = shortfall * quantity / owed
+    self.shift_debt(liability, shortfall.copy_negate())
+    return released
+
+  def shift_debt(self, liability: OpenLiability, shortfall: Decimal):
+    """A liability's shortfall changed by `shortfall`, and its asset's with it."""
+    liability.shortfall = EXACT.add(liability.shortfall, shortfall)
+    self.book.tally.shift(liability.asset, shortfall)
+
   def realize_liability(
     self,
     event: Event,
@@ -375,6 +370,7 @@ class Core:
       ):
         released = liability.cost
         liability.cost = Decimal(0)
+        self.shift_debt(liability, liability.shortfall.copy_negate())
         self.realize_liability(
           event, liability, quantity=ZERO, given=ZERO, released=released
         )

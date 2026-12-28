@@ -146,6 +146,21 @@ If the mark of 31 December 2026 were missing, the short would stay at 0, 2026
 would read −8,180, and `unvalued_position` would name it and leave the run
 incomplete.
 
+## 7. A coin written down, and half of it sold (`lower_of_cost_and_market.json`)
+
+`spot_valuation: lower_of_cost_and_market` with three `holding_valuations`: 10 ETH
+bought for 1,000 EUR in March, 5 sold for 350 in November.
+
+| Date | Event | Realized | Write-down line | Written down after |
+|---|---|---|---|---|
+| 31 Oct 2026 | At 80 | | −200 | 200 |
+| 15 Nov 2026 | Sell 5 at 70 | −150 | +100 | 100 |
+| 30 Nov 2026 | At 65 | | −75 | 175 |
+| 31 Dec 2026 | At 80 | | +75 | 100 |
+
+The 5 ETH left still cost 500 and are worth 400. The year shows −150 realized and
+−100 written down: −250, which is 350 received and 400 left for the 1,000 paid.
+
 ## The worked examples of the guide and positions
 
 Every worked example of the [guide](guide.md) and [positions](positions.md) is an engine fixture in `pkg/tests/fixtures/policy05/`,
@@ -156,7 +171,7 @@ it checks, and states the figures of the page, rounded as shown there:
 | Key | Compared with |
 |---|---|
 | `complete` | `Result.complete` |
-| `realized`, `flows`, `moves`, `liabilities`, `lots`, `positions`, `valued` | the result's rows, in order, on the keys each expected row names |
+| `realized`, `flows`, `moves`, `liabilities`, `lots`, `positions`, `valued`, `valued_holdings` | the result's rows, in order, on the keys each expected row names |
 | `holdings` | open lots summed per `(compartment, asset)` |
 | `balances` | rows that must be among `Result.balances` |
 | `totals` | realized P&L, income and expenses summed from the rounded rows |
