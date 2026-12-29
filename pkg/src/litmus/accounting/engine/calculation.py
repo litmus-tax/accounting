@@ -3,9 +3,11 @@ The engine: a pure function from events, links, policy and a pricing source to
 lots, realized PnL, income/expense flows, internal moves, prices used, the
 open-lot rows at the end of the run and an exceptions report. It asks for a
 price only where an event needs a value (policy 05 rule 1.5), and measures
-nothing at market but open perpetual positions, only under
-`Policy.perp_valuation` `fair_value` and only at the instants, and with the
-marks, the caller gives (`valuations`).
+nothing at market but what the policy says, only at the instants, and with the
+marks or prices, the caller gives: open perpetual positions under
+`Policy.perp_valuation` `fair_value` (`valuations`), and coins worth less than
+their cost under `Policy.spot_valuation` `lower_of_cost_and_market`
+(`holding_valuations`).
 
 Ordering is part of the contract: events come in atomic groups (policy 05
 rule 6.3), processed by time, ties in input order, and a group's events in
@@ -15,7 +17,8 @@ A linked pair is booked when the earlier of its two events is processed, after
 the income legs of both. Holdings and liabilities are checked for shortness
 after each group, never between its events, and so is the cost identity
 (policy 05 rule 39.5.1). A valuation is applied after every event at or before
-its instant, and the identity is checked after it too.
+its instant, and the identity is checked after it too; at one instant, positions
+come before holdings.
 """
 
 from dataclasses import replace
@@ -25,12 +28,13 @@ from litmus.accounting.engine import checks
 from litmus.accounting.engine.arithmetic import fixed_context
 from litmus.accounting.engine.checks import Linked, check
 from litmus.accounting.engine.remaining import Identity, open_rows
-from litmus.accounting.engine.rollovers import Rollovers
+from litmus.accounting.engine.write_downs import WriteDowns
 from litmus.accounting.engine.rounding import carried, round_result
 from litmus.accounting.model import (
   Balance,
   Event,
   Events,
+  HoldingValuation,
   Link,
   Policy,
   Result,
@@ -43,7 +47,7 @@ validate = checks.validate
 """Structural problems of a ledger, without prices (see `checks.validate`)."""
 
 
-class Engine(Rollovers):
+class Engine(WriteDowns):
   """One run's mutable state. Use `run` unless you need the pieces."""
 
   def process(self, event: Event, linked: Linked):
@@ -100,6 +104,13 @@ class Engine(Rollovers):
     self.emptied(event)
     self.release_cleared(event)
 
+  def value(self, valuation: Valuation | HoldingValuation):
+    """Measure open positions or coins, by the kind of the valuation."""
+    if isinstance(valuation, Valuation):
+      self.value_positions(valuation)
+    else:
+      self.value_holdings(valuation)
+
 
 def balances(events: Events) -> list[Balance]:
   """Net quantity per (compartment, asset) over every leg of every event."""
@@ -121,6 +132,7 @@ def run(
   policy: Policy,
   pricing: Pricing,
   valuations: Sequence[Valuation] = (),
+  holding_valuations: Sequence[HoldingValuation] = (),
   strict: bool = False,
 ) -> Result:
   """
@@ -138,14 +150,17 @@ def run(
     pricing: Caller-implemented price source.
     valuations: Instants at which open perpetual positions are measured at fair
       value, with their marks. Only under `Policy.perp_valuation` `fair_value`.
+    holding_valuations: Instants at which coins are compared with their cost,
+      with their prices. Only under `Policy.spot_valuation`
+      `lower_of_cost_and_market`.
     strict: Raise `PriceGap` on the first missing price instead of reporting it.
 
   Returns:
     Lots, liabilities, realized PnL, flows, internal moves, balances, every
     price asked for, the open-lot rows at the end of the run (policy 05 term
-    14), the positions valued, and the exceptions report. `complete` is false
-    when anything was left unbooked, a position could not be valued, or the cost
-    identity failed after a group or a valuation (rule 39.5.1).
+    14), the positions and coins valued, and the exceptions report. `complete` is
+    false when anything was left unbooked, a position or a coin could not be
+    valued, or the cost identity failed after a group or a valuation (rule 39.5.1).
     Money fields are rounded to `policy.minor_unit` when it is set. The run uses
     the engine's own decimal context, never the caller's (policy 05 rule 2.2).
 
@@ -161,7 +176,9 @@ def run(
     if leg.tag == 'position'
   }
   pending, refused = checks.checked_valuations(
-    valuations, policy=policy, events={event.id for _, event in checks.members(events)}
+    (*valuations, *holding_valuations),
+    policy=policy,
+    events={event.id for _, event in checks.members(events)},
   )
   engine.exceptions.extend((*checked.exceptions, *refused))
   engine.complete = checked.complete and not refused
@@ -190,6 +207,7 @@ def run(
       book=engine.book,
       journal=engine.journal,
       positions=engine.perps.carried,
+      written_down=engine.reduced,
       liabilities=(liability.cost for liability in engine.liabilities.values()),
       realized=engine.realized,
       flows=engine.flows,
@@ -201,7 +219,7 @@ def run(
   for group in checked.groups:
     while pending and pending[0].time < group[0].time:
       valuation = pending.popleft()
-      engine.value_positions(valuation)
+      engine.value(valuation)
       identify(valuation.id)
     engine.open_group(len(group))
     for e in group:
@@ -215,12 +233,13 @@ def run(
       before = len(engine.exceptions)
       engine.process(e, checked.linked)
       engine.residues(e)
+      engine.rebook(e)
       if any(item.code == 'unbooked' for item in engine.exceptions[before:]):
         failed.add(e.id)
     engine.close_group()
     identify(group[-1].id)
   for valuation in pending:
-    engine.value_positions(valuation)
+    engine.value(valuation)
     identify(valuation.id)
   liabilities = tuple(
     engine.liabilities[k].freeze()
@@ -248,6 +267,7 @@ def run(
         liabilities=liabilities,
         positions=positions,
         carrying=engine.perps.carrying,
+        written_down=engine.written_down,
         contents={
           engine.position_key(compartment): inside
           for compartment, inside in engine.contents.items()
@@ -255,6 +275,7 @@ def run(
       )
     ),
     valued=tuple(engine.valued),
+    valued_holdings=tuple(engine.valued_holdings),
   )
   if policy.minor_unit is None:
     journal, unbalanced = engine.journal.finish()

@@ -271,6 +271,7 @@ class Opaque(Debt):
       self.enter(src, b.compartment, b.quantity, acquired=time, origin=src.id)
       return
     scope = (a.compartment, asset)
+    target = self.position_key(b.compartment)
     held = max(self.book.position(source), ZERO)
     taken = self.book.take(source, min(b.quantity, held)) if held else []
     moved = exact_sum(quantity for _, quantity, _ in taken)
@@ -278,11 +279,11 @@ class Opaque(Debt):
     self.scope_positions[scope] = EXACT.subtract(
       self.scope_positions.get(scope, ZERO), moved
     )
+    self.bring(target, asset, exact_sum(lot.shortfall for lot, _, _ in taken))
     index = len(self.moves)
     self.journal.add(
       src, 'holding', -cost, compartment=source[0], asset=asset, ref=('move', index)
     )
-    target = self.position_key(b.compartment)
     created = [
       self.book.open(
         target,
@@ -311,6 +312,15 @@ class Opaque(Debt):
     )
     if moved < b.quantity:
       self.unbooked(src, a, f'only {moved} {asset} held in {a.compartment}')
+
+  def bring(self, position: LotKey, asset: str, shortfall: Decimal):
+    """
+    A coin moved into a position whose lots stand at its old cost: what it had
+    already lost against that cost goes with it, apart for each coin.
+    """
+    if shortfall:
+      brought = self.carried_in.setdefault(position[1], {})
+      brought[asset] = EXACT.add(brought.get(asset, ZERO), shortfall)
 
   def loss(self, event: Event, leg: Leg, value: Decimal):
     """An outflow lost to theft, a hack or a scam: `value`, what it cost, is an `expense` flow labelled `loss` (an exceptional loss) where a boundary crossing would post to the external account."""

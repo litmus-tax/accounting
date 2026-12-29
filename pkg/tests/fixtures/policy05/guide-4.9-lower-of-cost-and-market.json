@@ -1,0 +1,300 @@
+{
+  "example": "guide 4.9",
+  "ledger": {
+    "schema_version": "0.15",
+    "policy": {
+      "cost_method": "fifo",
+      "lot_scope": "global",
+      "functional_currency": "EUR",
+      "minor_unit": 2,
+      "spot_valuation": "lower_of_cost_and_market"
+    },
+    "events": [
+      {
+        "id": "dear",
+        "time": "2026-04-01T12:00:00Z",
+        "legs": [
+          {
+            "asset": "X",
+            "quantity": "10",
+            "compartment": "A",
+            "tag": "trade"
+          },
+          {
+            "asset": "EUR",
+            "quantity": "-1000",
+            "compartment": "A",
+            "tag": "trade"
+          }
+        ]
+      },
+      {
+        "id": "cheap",
+        "time": "2026-04-02T12:00:00Z",
+        "legs": [
+          {
+            "asset": "X",
+            "quantity": "10",
+            "compartment": "B",
+            "tag": "trade"
+          },
+          {
+            "asset": "EUR",
+            "quantity": "-600",
+            "compartment": "B",
+            "tag": "trade"
+          }
+        ]
+      },
+      {
+        "id": "other",
+        "time": "2026-04-03T12:00:00Z",
+        "legs": [
+          {
+            "asset": "Y",
+            "quantity": "1",
+            "compartment": "A",
+            "tag": "trade"
+          },
+          {
+            "asset": "EUR",
+            "quantity": "-500",
+            "compartment": "A",
+            "tag": "trade"
+          }
+        ]
+      },
+      {
+        "id": "sale",
+        "time": "2026-05-10T12:00:00Z",
+        "legs": [
+          {
+            "asset": "X",
+            "quantity": "-10",
+            "compartment": "B",
+            "tag": "trade"
+          },
+          {
+            "asset": "EUR",
+            "quantity": "750",
+            "compartment": "B",
+            "tag": "trade"
+          }
+        ]
+      }
+    ],
+    "holding_valuations": [
+      {
+        "id": "write_down:2026-04-30",
+        "time": "2026-04-30T22:00:00Z",
+        "prices": [
+          {
+            "asset": "X",
+            "price": "70",
+            "source": "market"
+          },
+          {
+            "asset": "Y",
+            "price": "900",
+            "source": "market"
+          }
+        ]
+      },
+      {
+        "id": "write_down:2026-05-31",
+        "time": "2026-05-31T22:00:00Z",
+        "prices": [
+          {
+            "asset": "X",
+            "price": "50",
+            "source": "market"
+          },
+          {
+            "asset": "Y",
+            "price": "900",
+            "source": "market"
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "fifo",
+      "policy": {},
+      "rules": [
+        "policy: coins at the lower of cost and market"
+      ],
+      "expected": {
+        "complete": true,
+        "flows": [
+          {
+            "event": "write_down:2026-04-30",
+            "kind": "expense",
+            "value": "200.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          },
+          {
+            "event": "sale",
+            "kind": "income",
+            "value": "200.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          },
+          {
+            "event": "write_down:2026-05-31",
+            "kind": "expense",
+            "value": "100.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          }
+        ],
+        "realized": [
+          {
+            "event": "sale",
+            "pnl": "-250",
+            "compartment": "B"
+          }
+        ],
+        "open_rows": [
+          {
+            "kind": "write_down",
+            "asset": "X",
+            "compartment": null,
+            "cost": "-100.00"
+          }
+        ],
+        "journal": [
+          {
+            "event": "write_down:2026-04-30",
+            "account": "write_down",
+            "compartment": null,
+            "asset": "X",
+            "label": null,
+            "debit": "0",
+            "credit": "200.00"
+          },
+          {
+            "event": "write_down:2026-04-30",
+            "account": "expense",
+            "compartment": null,
+            "asset": "X",
+            "label": "write_down",
+            "debit": "200.00",
+            "credit": "0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "lifo",
+      "policy": {
+        "cost_method": "lifo"
+      },
+      "rules": [
+        "policy: coins at the lower of cost and market"
+      ],
+      "expected": {
+        "complete": true,
+        "flows": [
+          {
+            "event": "write_down:2026-04-30",
+            "kind": "expense",
+            "value": "200.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          },
+          {
+            "event": "sale",
+            "kind": "expense",
+            "value": "100.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          },
+          {
+            "event": "write_down:2026-05-31",
+            "kind": "expense",
+            "value": "200.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          }
+        ],
+        "realized": [
+          {
+            "event": "sale",
+            "pnl": "150",
+            "compartment": "B"
+          }
+        ],
+        "open_rows": [
+          {
+            "kind": "write_down",
+            "asset": "X",
+            "compartment": null,
+            "cost": "-500.00"
+          }
+        ]
+      }
+    },
+    {
+      "name": "average",
+      "policy": {
+        "cost_method": "average"
+      },
+      "rules": [
+        "policy: coins at the lower of cost and market"
+      ],
+      "expected": {
+        "complete": true,
+        "flows": [
+          {
+            "event": "write_down:2026-04-30",
+            "kind": "expense",
+            "value": "200.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          },
+          {
+            "event": "sale",
+            "kind": "income",
+            "value": "100.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          },
+          {
+            "event": "write_down:2026-05-31",
+            "kind": "expense",
+            "value": "200.00",
+            "label": "write_down",
+            "asset": "X",
+            "compartment": null
+          }
+        ],
+        "realized": [
+          {
+            "event": "sale",
+            "pnl": "-50",
+            "compartment": "B"
+          }
+        ],
+        "open_rows": [
+          {
+            "kind": "write_down",
+            "asset": "X",
+            "compartment": null,
+            "cost": "-300.00"
+          }
+        ]
+      }
+    }
+  ]
+}

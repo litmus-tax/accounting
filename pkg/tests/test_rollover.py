@@ -421,7 +421,9 @@ def test_retained_baseline_goldens(name):
   actual.pop('journal')
   actual.pop('open_rows')
   assert actual.pop('valued') == []
+  assert actual.pop('valued_holdings') == []
   assert actual['policy'].pop('perp_valuation') == 'settled'
+  assert actual['policy'].pop('spot_valuation') == 'cost'
   actual['policy'].pop('notional_scopes')
   actual['policy'].pop('perp_cost_method')
   assert actual['policy'].pop('opaque_compartments') == []

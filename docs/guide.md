@@ -18,7 +18,7 @@ This page teaches double-entry bookkeeping as Litmus applies it. It is written f
    2. A **credit** does the opposite.
    3. Why two words instead of plus and minus: so that one rule, "debits equal credits", checks every kind of account at once.
 4. **Why every movement balances.** Value does not appear or vanish; it moves. Buying 1 ETH for 3,000 USD takes 3,000 out of one account (credit USD) and puts 3,000 into another (debit ETH). If an entry's debits and credits differ, something was lost or invented, and the entry is wrong. That check, applied to every entry, is double entry's whole point.
-5. **Cost, not market value.** Assets are carried at what they cost (open perpetuals can be an exception, §4.8). When the price of ETH moves, nothing is booked: the difference between cost and today's value is **unrealized** P&L, a measurement, not an entry. When you sell, the difference between what you got and what the sold coins cost is **realized** P&L, and that is an entry (income or expense).
+5. **Cost, not market value.** Assets are carried at what they cost (open perpetuals can be an exception, §4.8, and so can coins worth less than they cost, §4.9). When the price of ETH moves, nothing is booked: the difference between cost and today's value is **unrealized** P&L, a measurement, not an entry. When you sell, the difference between what you got and what the sold coins cost is **realized** P&L, and that is an entry (income or expense).
 6. **The ledger vs. the books.**
    1. The **ledger** is what happened, in quantities: +1 ETH here, −3,000 USD there. In Litmus that is the units' records, and their legs sum to balances that verification checks against the source.
    2. The **books** are the same history valued in one currency under one set of choices (which coins a sale used, whether fees raise cost), with income and expenses recognised. The ledger is fact; the books are fact plus policy.
@@ -363,6 +363,22 @@ Three checks that always hold:
 3. Once a position is closed, its fair value lines add up to zero. [examples.md](examples.md) follows one through a flip and its close.
 
 Why not reverse everything on 1 January? It would book the same yearly total through many more lines, and every position's January would show a result nobody made.
+
+### 4.9 Coins at the lower of cost and market
+
+A EUR book with `spot_valuation: lower_of_cost_and_market`. Two accounts share one FIFO pool: A buys 10 X at 100, then B buys 10 X at 60. A also holds Y, which cost 500.
+
+1. **30 April: X is at 70, Y is worth 900.** X cost 1,600 and is worth 1,400: a loss of 200, booked on X. Y is up 400, which books nothing and hides nothing of X's loss.
+
+   | Account | Debit | Credit |
+   |---|---|---|
+   | Expenses: write-down (X) | 200.00 | |
+   | Assets: X, written down | | 200.00 |
+
+2. **10 May: B sells 10 X at 75.** FIFO sells the units that cost 100: −250 is realized. They had lost 300 at the end of April, and those left were up 100, so the 200 is given back in full: −50 together, which is not `10 × (75 − 70)`, because the 100 that the units left are up no longer counts against a loss.
+3. **31 May: X is at 50.** The 10 units left cost 600 and are worth 500: −100.
+
+May shows −250 + 200 − 100 = −150 on X. That is what came in (750) plus what is left (500) less what X was worth at the end of April (1,400), and it is the same under every cost method: only how it splits between realized and written down differs.
 
 ## 5. Where you see it
 

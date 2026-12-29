@@ -7,9 +7,13 @@ position has a carrying amount in the functional currency, on the journal's
 books the change as a result, and a fill that reduces the position gives back
 the share it closes. Its size, entry and settlement cash never change here, so
 once a position is closed its `fair_value` flows add up to zero.
+
+The write-downs of coins (`engine.write_downs`) are booked by the same primitive,
+`remeasure`: a balance beside the cost, and the result its change is.
 """
 
 from decimal import Decimal
+from typing_extensions import Literal
 
 from litmus.accounting.engine.core import Core
 from litmus.accounting.engine.journal import RefKind
@@ -37,13 +41,42 @@ class Valuations(Core):
     settles_in: str,
     ref: tuple[RefKind, int] | None = None,
   ):
+    """Book a change in a position's carrying amount."""
+    self.remeasure(
+      event,
+      change,
+      account='position',
+      label='fair_value',
+      compartment=compartment,
+      asset=settles_in,
+      instrument=instrument,
+      ref=ref,
+    )
+
+  def remeasure(
+    self,
+    event: Event,
+    change: Decimal,
+    *,
+    account: Literal['position', 'write_down'],
+    label: Literal['fair_value', 'write_down'],
+    compartment: str | None,
+    asset: str,
+    instrument: str | None = None,
+    ref: tuple[RefKind, int] | None = None,
+  ):
     """
-    Book a change in a position's carrying amount: its `position` account against
-    `income` or `expense`, label `fair_value`, and the flow that restates it. No
-    asset moves, so the flow's quantity is zero.
+    Book a change in what something is carried at beside its cost: `account`, kept
+    per position or, without one, per asset, against `income` or `expense`, and
+    the flow that restates it. No asset moves, so the flow's quantity is zero.
     """
     self.journal.add(
-      event, 'position', change, compartment=compartment, asset=instrument, ref=ref
+      event,
+      account,
+      change,
+      compartment=compartment,
+      asset=instrument or asset,
+      ref=ref,
     )
     if change:
       kind = 'income' if change > 0 else 'expense'
@@ -52,21 +85,21 @@ class Valuations(Core):
         kind,
         -change,
         compartment=compartment,
-        asset=settles_in,
-        label='fair_value',
+        asset=asset,
+        label=label,
         ref=('flow', len(self.flows)),
       )
       self.flows.append(
         Flow(
           event=event.id,
           time=event.time,
-          asset=settles_in,
+          asset=asset,
           compartment=compartment,
           quantity=ZERO,
           value=abs(change),
           kind=kind,
           fee=False,
-          label='fair_value',
+          label=label,
           instrument=instrument,
         )
       )

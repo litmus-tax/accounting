@@ -1,12 +1,12 @@
 """
 A lot book's records: the working `OpenLot`, what a close consumed and what a
-change applied, the HIFO rank, and exact allocation of a lot's origins.
+change applied, the HIFO rank, and exact allocation of a lot's origins; and the working `OpenLiability`.
 """
 
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from litmus.accounting.model import Lot, Origin
+from litmus.accounting.model import Liability, Lot, Origin
 from litmus.accounting.engine.arithmetic import difference
 
 
@@ -24,6 +24,11 @@ class OpenLot:
   origins: tuple[Origin, ...] = ()
   exact_basis: bool = False
   """Rollover ancestry uses exact finite remainders; ordinary lots retain legacy arithmetic."""
+  shortfall: Decimal = Decimal(0)
+  """
+  What its units were worth below their cost when they were last measured, negative
+  when above; zero for units acquired since. Read by the write-downs only, never by a disposal.
+  """
 
   def unit_cost(self) -> Decimal:
     """Absolute basis per unit."""
@@ -40,6 +45,37 @@ class OpenLot:
       acquired=self.acquired,
       event=self.event,
       origins=self.origins,
+    )
+
+
+@dataclass
+class OpenLiability:
+  """Mutable working copy of a liability while the engine is running."""
+
+  id: str
+  asset: str
+  compartment: str
+  quantity: Decimal
+  cost: Decimal
+  label: str | None
+  opened: datetime
+  updated: datetime
+  event: str
+  shortfall: Decimal = Decimal(0)
+  """What was owed above its carrying value when it was last measured, negative when below; zero for what was borrowed since."""
+
+  def freeze(self) -> Liability:
+    """Snapshot as an output record."""
+    return Liability(
+      id=self.id,
+      asset=self.asset,
+      compartment=self.compartment,
+      quantity=self.quantity,
+      cost=self.cost,
+      label=self.label,
+      opened=self.opened,
+      updated=self.updated,
+      event=self.event,
     )
 
 

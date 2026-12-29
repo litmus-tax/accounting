@@ -6,7 +6,8 @@ repayment with the realization of its liability side.
 from decimal import Decimal
 
 from litmus.accounting.engine.booking import Booking
-from litmus.accounting.engine.core import Finding, OpenLiability
+from litmus.accounting.engine.core import Finding
+from litmus.accounting.engine.records import OpenLiability
 from litmus.accounting.model import (
   Event,
   Flow,
@@ -89,7 +90,6 @@ class Debt(Booking):
     liability = self.liability(event, leg)
     reduction = -leg.quantity
     owed = liability.quantity
-    released = liability.cost * reduction / owed if owed > 0 else Decimal(0)
     if reduction > owed:
       self.watch(
         ('liability', (liability.compartment, leg.asset)),
@@ -105,8 +105,7 @@ class Debt(Booking):
           },
         ),
       )
-    liability.quantity -= reduction
-    liability.cost -= released
+    released = self.release(liability, reduction)
     liability.updated = event.time
     if released:
       self.interest_flow(event, leg, liability, -released)
@@ -131,7 +130,6 @@ class Debt(Booking):
     liability = self.liability(event, leg)
     repaid = -leg.quantity
     owed = liability.quantity
-    released = liability.cost * repaid / owed if owed > 0 else Decimal(0)
     if repaid > owed:
       self.watch(
         ('liability', (liability.compartment, leg.asset)),
@@ -147,8 +145,7 @@ class Debt(Booking):
           },
         ),
       )
-    liability.quantity -= repaid
-    liability.cost -= released
+    released = self.release(liability, repaid)
     liability.updated = event.time
     self.realize_liability(
       event, liability, quantity=repaid, given=value, released=released

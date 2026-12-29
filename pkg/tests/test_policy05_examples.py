@@ -104,6 +104,7 @@ def book(document: Row, case: Row) -> Result:
   )
   ledger = replace(ledger, policy=policy)
   events, valuations = ledger.events, ledger.valuations
+  holdings_at = ledger.holding_valuations
   if 'as_of' in case:
     cutoff = datetime.fromisoformat(case['as_of'].replace('Z', '+00:00'))
     events = tuple(
@@ -112,12 +113,14 @@ def book(document: Row, case: Row) -> Result:
       if all(e.time <= cutoff for e in (item if isinstance(item, tuple) else (item,)))
     )
     valuations = tuple(v for v in valuations if v.time <= cutoff)
+    holdings_at = tuple(v for v in holdings_at if v.time <= cutoff)
   return run(
     events,
     links=ledger.links,
     policy=policy,
     pricing=TablePricing(ledger.prices),
     valuations=valuations,
+    holding_valuations=holdings_at,
   )
 
 
@@ -139,6 +142,7 @@ def test_worked_example(document: Row, case: Row):
     'lots',
     'positions',
     'valued',
+    'valued_holdings',
   ):
     if key in expected:
       assert len(data[key]) == len(expected[key]), data[key]

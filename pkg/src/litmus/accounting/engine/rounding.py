@@ -14,8 +14,8 @@ The result rows restate the journal: a disposal's cost, its P&L and a flow's
 value are their lines, and a disposal's proceeds are its cost plus its P&L, so
 P&L = proceeds − cost holds on every rounded row and a disposal at cost shows
 no P&L. The open-lot
-rows are the journal's balances (a position's carrying amount included), so
-what is held at cost is the sum of the rows
+rows are the journal's balances (a position's carrying amount and a coin's
+write-down included), so what is held at cost is the sum of the rows
 that built it and the cost identity holds on the rounded books (rule 39.5.1),
 with the journal's `rounding` account holding each event's residue.
 """
@@ -33,6 +33,7 @@ from litmus.accounting.model import (
   OpenRow,
   Realized,
   Result,
+  ValuedHolding,
   ValuedPosition,
 )
 
@@ -112,14 +113,14 @@ def round_result(
   gains: dict[int, Decimal] = {}
   flows: dict[int, Decimal] = {}
   moves: dict[int, Decimal] = {}
-  valued: dict[int, tuple[Decimal, Decimal]] = {}
-  carried: dict[tuple[str | None, str | None], Decimal] = {}
+  valued: dict[tuple[str, int], tuple[Decimal, Decimal]] = {}
+  carried: dict[Stream, Decimal] = {}
   for line, amount in zip(lines, amounts):
-    if line.account == 'position':
-      position = (line.compartment, line.asset)
-      carried[position] = carried.get(position, ZERO) + amount
+    if line.account in ('position', 'write_down'):
+      stream = (line.account, line.compartment, line.asset, line.label)
+      carried[stream] = carried.get(stream, ZERO) + amount
       if line.ref is not None:
-        valued[line.ref[1]] = (amount, carried[position])
+        valued[line.ref] = (amount, carried[stream])
       continue
     if line.ref is None:
       continue
@@ -168,7 +169,12 @@ def round_result(
       round_open_row(row, balances, minor_unit) for row in result.open_rows
     ),
     valued=tuple(
-      round_valued(row, *valued[index]) for index, row in enumerate(result.valued)
+      round_valued(row, *valued['valued', index])
+      for index, row in enumerate(result.valued)
+    ),
+    valued_holdings=tuple(
+      round_valued_holding(row, *valued['valued_holding', index], minor_unit)
+      for index, row in enumerate(result.valued_holdings)
     ),
   )
 
@@ -190,13 +196,26 @@ def round_valued(
   return replace(row, before=carrying - change, change=change, carrying=carrying)
 
 
+def round_valued_holding(
+  row: ValuedHolding, change: Decimal, balance: Decimal, minor_unit: int
+) -> ValuedHolding:
+  """A coin compared with its cost, at its line's rounded change and its account's rounded balance after it (a credit)."""
+  return replace(
+    row,
+    cost=money(row.cost, minor_unit),
+    before=change - balance,
+    change=change,
+    written_down=ZERO - balance,
+  )
+
+
 def round_open_row(
   row: OpenRow, balances: dict[Stream, Decimal], minor_unit: int
 ) -> OpenRow:
   """
   An open-lot row at its journal balance: a holding's or opaque position's
   rounded `holding` balance, a liability's rounded carrying value, a position's
-  rounded carrying amount. A position's entry basis is in its settlement asset
+  rounded carrying amount, a coin's rounded write-down. A position's entry basis is in its settlement asset
   and is not money.
   """
   if row.kind == 'position':
@@ -207,6 +226,7 @@ def round_open_row(
     balance = balances.get(('liability', row.compartment, row.asset, None))
     cost = money(row.cost, minor_unit) if balance is None else -balance
   else:
-    balance = balances.get(('holding', row.compartment, row.asset, None))
+    account = 'write_down' if row.kind == 'write_down' else 'holding'
+    balance = balances.get((account, row.compartment, row.asset, None))
     cost = money(row.cost, minor_unit) if balance is None else balance
   return replace(row, cost=cost)

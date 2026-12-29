@@ -259,6 +259,13 @@ PerpValuation = Literal['settled', 'fair_value']
 `fair_value`: the same, and at each instant of `Ledger.valuations` the change in
 value of every position still open is booked too, against its carrying amount.
 """
+SpotValuation = Literal['cost', 'lower_of_cost_and_market']
+"""
+`cost`: a coin's gain or loss is booked only when it is disposed of.
+`lower_of_cost_and_market`: the same, and at each instant of `Ledger.holding_valuations`
+a coin worth less than it cost is written down to its value, and written back up, never
+above cost, when it recovers. Its cost never changes.
+"""
 PriceTime = Literal['trade_time', 'daily_close']
 """Which timestamp to price at: the event's own time, or the close of its UTC day."""
 TradeValuation = Literal['given', 'received']
@@ -303,6 +310,8 @@ class Policy:
   """Which entries a reduction of a perpetual position on a `notional` compartment closes (policy 05 rule 8.2)."""
   perp_valuation: PerpValuation = 'settled'
   """Whether open perpetual positions are measured at fair value at the ledger's `valuations` (docs/policy.md)."""
+  spot_valuation: SpotValuation = 'cost'
+  """Whether coins worth less than their cost are written down at the ledger's `holding_valuations` (docs/policy.md)."""
   opaque_compartments: tuple[str, ...] = ()
   """
   Compartments booked as one position by value (policy 05 rule 14): the asset
@@ -372,6 +381,34 @@ class Valuation:
 
 
 @dataclass(frozen=True)
+class HoldingPrice:
+  """What one unit of a coin is worth at a holding valuation. One per asset."""
+
+  __pydantic_config__ = DOCUMENTED
+
+  asset: str
+  price: Decimal
+  """Functional currency per unit. Zero only for a coin the caller knows to be worthless, never for a missing price."""
+  source: str
+  """Where the caller took it from; stated on every row it values, never read."""
+  observed_at: datetime | None = None
+  """When the price was observed (the caller's word); stated on every row it values, never read."""
+
+
+@dataclass(frozen=True)
+class HoldingValuation:
+  """An instant at which every coin is compared with its cost, over the whole ledger."""
+
+  __pydantic_config__ = DOCUMENTED
+
+  id: str
+  """Unique across the ledger's events and valuations of either kind: the rows and journal lines it books name it as their `event`."""
+  time: datetime
+  """Timezone-aware. Events at this very instant are booked before it."""
+  prices: tuple[HoldingPrice, ...] = ()
+
+
+@dataclass(frozen=True)
 class Lot:
   """An open (possibly short) holding with a cost basis."""
 
@@ -425,13 +462,19 @@ class Flow:
   event: str
   time: datetime
   asset: str
-  compartment: str
+  compartment: str | None
+  """`None` on a `write_down` flow: a coin is compared with its cost over every compartment together."""
   quantity: Decimal
   value: Decimal
   """Always positive."""
   kind: Literal['income', 'expense']
   fee: bool
   label: str | None
+  """
+  The leg's label, or the engine's own: `realized_pnl`, `performance`, `loss`,
+  `fair_value`, and `write_down`, the change in how far a coin is written down
+  below its cost (`quantity` 0: no asset moved).
+  """
   instrument: str | None = None
   """
   The perpetual position this flow comes from: a reduction's result (label
@@ -504,6 +547,34 @@ class ValuedPosition:
 
 
 @dataclass(frozen=True)
+class ValuedHolding:
+  """One coin compared with its cost at one holding valuation, over every compartment."""
+
+  __pydantic_config__ = DOCUMENTED
+
+  event: str
+  """The valuation's id."""
+  time: datetime
+  asset: str
+  quantity: Decimal
+  """Units held less units owed."""
+  cost: Decimal
+  """Cost of what is held less the carrying value of what is owed."""
+  price: Decimal | None
+  """Functional currency per unit; `None` when the caller gave none: the write-down stays as it was, or goes when no cost is left to lose."""
+  source: str | None
+  observed_at: datetime | None
+  before: Decimal
+  """Write-down just before the valuation, never negative."""
+  change: Decimal
+  """What the valuation booked: income when positive (the write-down shrank), expense when negative."""
+  written_down: Decimal
+  """`before − change`: `max(0, cost − quantity × price)`."""
+  unmeasured_since: datetime | None = None
+  """Without a price: the first of the unbroken run of valuations that lacked one."""
+
+
+@dataclass(frozen=True)
 class Liability:
   """What is owed per (liability compartment, asset), opened by `borrow` legs and reduced by `repay` legs."""
 
@@ -543,6 +614,7 @@ ExceptionCode = Literal[
   'quantity_residue',
   'unpriced_opaque_fee',
   'unvalued_position',
+  'unvalued_holding',
 ]
 """
 - `price_gap`: the pricing source had no price; the leg (or trade) is left unbooked.
@@ -578,6 +650,11 @@ ExceptionCode = Literal[
   (no mark, or a mark in another settlement asset). It keeps its carrying
   amount. `event` is the valuation; `detail` names the `compartment`, `instrument`
   and `settles_in`. Makes the run incomplete.
+- `unvalued_holding`: a coin that could be worth less than its cost and had no
+  price at a holding valuation. It stays written down as it was, never as if
+  worth nothing. One item per unbroken run of valuations without a price:
+  `event` is the first, `detail` names the `asset`, and the later ones are rows
+  of `Result.valued_holdings`. Makes the run incomplete.
 """
 
 
@@ -597,6 +674,7 @@ JournalAccount = Literal[
   'holding',
   'liability',
   'position',
+  'write_down',
   'realized',
   'income',
   'expense',
@@ -612,6 +690,9 @@ The kinds of account a journal line is on (policy 05 rule 29.1):
 - `position`: the carrying amount of an open perpetual position, per `(compartment,
   instrument)`, only under `Policy.perp_valuation` `fair_value`: a debit balance
   is an asset, a credit balance a liability.
+- `write_down`: how far a coin is written down below its cost, per asset with no
+  compartment, only under `Policy.spot_valuation` `lower_of_cost_and_market`: a
+  credit balance that reduces the assets held.
 - `realized`: realized gains (credits) and losses (debits), per asset.
 - `income`, `expense`: flows by `label`.
 - `external`: movements across the books' boundary (unlinked transfers,
@@ -637,7 +718,7 @@ class JournalLine:
   """One of `debit` and `credit` is zero."""
 
 
-OpenKind = Literal['holding', 'liability', 'position', 'opaque']
+OpenKind = Literal['holding', 'liability', 'position', 'opaque', 'write_down']
 """
 The kind of an open-lot row (policy 05 term 14):
 
@@ -645,6 +726,8 @@ The kind of an open-lot row (policy 05 term 14):
 - `liability`: what is owed per `(liability compartment, asset)`, at carrying value.
 - `position`: an open perpetual position, its size and entry basis in `settles_in`.
 - `opaque`: an opaque compartment's position and its remaining cost (rule 14.1).
+- `write_down`: how far a coin is written down below its cost, over every compartment:
+  a negative `cost` and no quantity. The coin's own rows stay at their cost.
 """
 
 
@@ -709,9 +792,9 @@ class RolloverRecord:
   cost_reference: str | None
 
 
-ResultVersion = Literal['0.14']
+ResultVersion = Literal['0.15']
 """The result schema this engine writes and reads (policy 05 rule 27.2)."""
-RESULT_VERSION: ResultVersion = '0.14'
+RESULT_VERSION: ResultVersion = '0.15'
 
 
 @dataclass(frozen=True)
@@ -741,6 +824,12 @@ class Result:
   """What is still held at cost at the end of the run, its `as_of` (policy 05 term 14): holdings, liabilities, open positions and opaque positions."""
   valued: tuple[ValuedPosition, ...] = ()
   """Each open position each valuation measured, in booking order (`Policy.perp_valuation` `fair_value`)."""
+  valued_holdings: tuple[ValuedHolding, ...] = ()
+  """
+  Each coin each holding valuation wrote down, wrote back or found without a
+  price it needed, in booking order (`Policy.spot_valuation`
+  `lower_of_cost_and_market`). A coin that is not written down has no row.
+  """
   schema_version: ResultVersion = RESULT_VERSION
 
 
@@ -769,7 +858,8 @@ class Ledger:
     '0.12',
     '0.13',
     '0.14',
-  ] = '0.14'
+    '0.15',
+  ] = '0.15'
   links: tuple[Link, ...] = ()
   policy: Policy | None = None
   prices: tuple[PriceRecord, ...] = ()
@@ -781,4 +871,10 @@ class Ledger:
   """
   The instants at which open perpetual positions are measured, with their marks;
   only under `Policy.perp_valuation` `fair_value`.
+  """
+  holding_valuations: tuple[HoldingValuation, ...] = ()
+  """
+  The instants at which coins are compared with their cost, with their prices;
+  only under `Policy.spot_valuation` `lower_of_cost_and_market`. Apart from
+  `valuations`, whose every instant asks a mark for each open position.
   """

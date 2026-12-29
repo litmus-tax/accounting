@@ -18,6 +18,7 @@ default.
 | `position_assets` | list of str | `[]` | Assets that may go net short (perp position assets). Any other asset going negative under its lot key is a `negative_position` exception (the short lot is still opened). |
 | `perp_cost_method` | `average` \| `fifo` \| `lifo` \| `hifo` | `average` | Which entries a reduction of a perpetual position on a `notional` compartment closes (below). |
 | `perp_valuation` | `settled` \| `fair_value` | `settled` | Whether open perpetual positions are also measured at fair value at the ledger's `valuations` ([below](#perpetuals-at-fair-value)). |
+| `spot_valuation` | `cost` \| `lower_of_cost_and_market` | `cost` | Whether coins worth less than they cost are also written down at the ledger's `holding_valuations` ([below](#coins-at-the-lower-of-cost-and-market)). |
 | `opaque_compartments` | list of str | `[]` | Compartments booked as one position by value (policy 05 rule 14; [model](model.md#opaque-positions)). |
 | `minor_unit` | int \| null | `null` | Decimal places of the functional currency's minor unit. When set, every money field of the result is rounded to it at output by running total per journal account (each row is the change of its account's exact running total rounded half up, policy 05 rule 20.1), so rows smaller than a minor unit never bias a total; open-lot rows are their accounts' rounded balances; quantities and prices are never rounded, and `proceeds = cost + pnl` holds on every row. |
 
@@ -75,6 +76,38 @@ Size, entry, lots and settlement cash never change because of this layer, so:
 **A position that cannot be measured** (no mark, or a mark in another settlement asset) keeps its carrying amount, is named by an `unvalued_position` exception, and makes the run incomplete. It is never taken as zero. **The instants and the marks are the caller's**: the engine values at no other date and fetches nothing, so a run can be replayed from its ledger alone. Portfolio gives the accounting year ends. A valuation under `settled` is an `invalid_event`.
 
 The [guide](guide.md#48-perpetuals-at-fair-value) works an example. What this option does not do: hedge accounting (a spot coin stays at cost while the perp that hedges it is measured), corporate tax adjustments, or any other class of holding.
+
+## Coins at the lower of cost and market
+
+`spot_valuation: lower_of_cost_and_market` keeps everything booked at cost exactly as it is and adds one layer: a coin worth less than it cost is a loss now, and a coin worth more books nothing until it is disposed of. Each coin has a **write-down**, `A`, on the journal's `write_down` account, which reduces what is held.
+
+1. **Per coin, over every compartment together**, whatever the lot scope and the cost method: `A = max(0, (cost held − carrying value owed) − (quantity held − quantity owed) × price)`. Coins are never netted against each other, so one that is up hides nothing. What is owed of the same coin counts with it: holding 10 and owing 10 bought at one price loses nothing when the price falls, and a coin borrowed and sold loses when it rises.
+2. **At a holding valuation** (`Ledger.holding_valuations`: an id, an instant, and a price per coin) `A` is measured again and its change booked as `income` or `expense` labelled `write_down`, with no compartment. Events at that instant come before it. When the price recovers the loss reverses, never above cost.
+3. **When units leave, what belonged to them is given back**, as a `write_down` line on the event itself. Each open lot remembers its own shortfall at the last valuation (`cost − quantity × price`, negative when it is up), and `A` is always what the lots still held add up to, never below zero. So a loss is never counted by the write-down and by the sale both. When the units sold were the cheap ones, the line can also go further down on a sale: the gain realized is real, and the loss of the units left is no longer covered by it.
+4. **Units acquired since the last valuation** have no shortfall until the next one. Moving units between compartments gives nothing back; a rollover hands the shortfall to what it creates; units moved into an opaque position take it along, because the position stands at their old cost, and it is given back when the position is over.
+
+Lots, cost, realized results, moves and debts never change because of this layer, so:
+
+1. the `write_down` lines add up to minus what is written down now: never a gain in total, and zero once nothing of the coin is held or owed;
+2. a period's lines are minus the change of `A` over it, so periods add up;
+3. a coin that is not also owed is never written down by more than it cost.
+
+Example: 10 coins bought for 1,000.
+
+| Price at the month end | Written down | Line of the month |
+|---|---|---|
+| 90 | 100 | −100 |
+| 80 | 200 | −100 |
+| 95 | 50 | +150 |
+| 110 | 0 | +50 |
+
+And with a sale: 10 coins bought at 100; at 80 on 31 October they are written down by 200. On 15 November 5 are sold at 70: −150 is realized and 100 given back, together −50, which is `5 × (70 − 80)`. At 65 on 30 November the other 5 are written down by 175, a line of −75.
+
+**A coin without a price** at a valuation keeps its write-down, less what is given back, and an `unvalued_holding` names it once for each unbroken run of valuations without one; the run is incomplete until it has a price again, and the change then falls in that month. It is never taken as worthless: a price of zero is something the caller states. A coin with no cost left to lose (less than a minor unit) needs no price. **Not measured:** the reporting currency, `position_assets`, notional scopes, a coin held below zero (its records are missing, and `negative_position` says so), and opaque positions but for the shortfall their coins brought. An event that changes a write-down by less than one minor unit books nothing until the changes add up to one or nothing is left; a valuation always books exactly.
+
+**The instants and prices are the caller's**, as they are for perpetuals. Books measured only at fixed instants add up whatever day they are closed at; so the caller should not add the day it closes them. A caller that shows what one more valuation would book asks `engine.write_downs.below_cost`, the rule the engine compares by, so that the two agree, also on a coin held below zero or without a price. A holding valuation under `cost` is an `invalid_event`.
+
+What this option does not do: say which accounting framework or tax treatment it answers to, or look at a hedge: a coin hedged with a perpetual shows its loss here, and the perpetual's gain where `perp_valuation` puts it.
 
 ## Why the policy is what it is
 

@@ -1,10 +1,11 @@
-"""The pre-#17 `LotBook` (543bbfc), kept as a test oracle for the linear lot book; only `origins=`, `sign()`, `fork()` and the running totals (`totals`, `costs`, `cost`) are shims for the current engine's calls. Since accounting 0.10 its quantity arithmetic is exact, as policy 05 rule 20.3 requires: quantities are added, subtracted and compared without rounding. It has no quantity net."""
+"""The pre-#17 `LotBook` (543bbfc), kept as a test oracle for the linear lot book; only `origins=`, `sign()`, `fork()` the running totals (`totals`, `costs`, `cost`, `tally`) and `shortfall` are shims for the current engine's calls. Since accounting 0.10 its quantity arithmetic is exact, as policy 05 rule 20.3 requires: quantities are added, subtracted and compared without rounding. It has no quantity net."""
 
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from litmus.accounting.model import CostMethod, Lot, Origin
 from litmus.accounting.engine.arithmetic import exact_sum, difference
+from litmus.accounting.engine.totals import Totals
 
 LotKey = tuple[str | None, str]
 """`(compartment or None, asset)`."""
@@ -24,6 +25,8 @@ class OpenLot:
   origins: tuple[Origin, ...] = ()
   exact_basis: bool = False
   """Rollover ancestry uses exact finite remainders; ordinary lots retain legacy arithmetic."""
+  shortfall: Decimal = Decimal(0)
+  """Shim for the current engine's calls: this book is only run at cost, where it stays zero."""
 
   def unit_cost(self) -> Decimal:
     """Absolute basis per unit."""
@@ -91,6 +94,8 @@ class LotBook:
     """Shim: this book always tracks origins, as the engine did before #26."""
     self.lots: dict[LotKey, list[OpenLot]] = {}
     self.counter = 0
+    self.tally = Totals()
+    """Shim for the current engine's calls: never fed, since nothing at cost reads it."""
     self.residues: list[object] = []
     """Shim for the current engine's call: this book has no quantity net, so it records none."""
 
@@ -151,6 +156,7 @@ class LotBook:
     event: str,
     origins: tuple[Origin, ...] | None = None,
     exact_basis: bool = False,
+    shortfall: Decimal = Decimal(0),
   ) -> OpenLot:
     """
     Open a lot. Under average cost it is merged into the key's single pool, which
