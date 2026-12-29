@@ -10,6 +10,11 @@ total. Every line is then within one minor unit of its exact amount, and the
 sum of an account's lines over any stretch is its exact total rounded at each
 end, so many rows smaller than a minor unit never bias a total.
 
+A coin's write-down and the income or expense it is are one amount booked
+twice: the result's line takes the rounded amount of the `write_down` line it
+answers, with the other sign. Rounded by totals of their own, income, expense
+and the balance would drift a minor unit apart.
+
 The result rows restate the journal: a disposal's cost, its P&L and a flow's
 value are their lines, and a disposal's proceeds are its cost plus its P&L, so
 P&L = proceeds − cost holds on every rounded row and a disposal at cost shows
@@ -70,12 +75,18 @@ def carried(lines: Sequence[Line], minor_unit: int) -> tuple[list[Decimal], Runn
   """
   Each journal line's rounded amount, by running total per account stream, and
   the running totals, whose rounded sums are the accounts' rounded balances.
+
+  An income or expense line labelled `write_down` follows the `write_down` line
+  it answers (`Valuations.remeasure`) and takes its rounded amount.
   """
   running = Running(minor_unit)
-  amounts = [
-    running.add((line.account, line.compartment, line.asset, line.label), line.amount)
-    for line in lines
-  ]
+  amounts: list[Decimal] = []
+  for line in lines:
+    if line.label == 'write_down':
+      amounts.append(ZERO - amounts[-1])
+    else:
+      stream = (line.account, line.compartment, line.asset, line.label)
+      amounts.append(running.add(stream, line.amount))
   return amounts, running
 
 
