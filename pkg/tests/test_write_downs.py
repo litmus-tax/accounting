@@ -476,6 +476,26 @@ def test_small_changes_wait_for_a_cent():
   assert line(over) == 0
 
 
+def test_the_lines_add_up_to_the_write_down_to_the_cent():
+  """Income, expense and the balance never drift a cent apart by rounding, and no event leaves a residue."""
+  result = books(
+    [swap('buy', '2026-01-02', 'X', '1', '-10')],
+    [
+      close('2026-01-31', X='8.996'),
+      close('2026-02-28', X='9.332'),
+      close('2026-03-31', X='8.328'),
+    ],
+    lower(minor_unit=2),
+  )
+  assert [(f.kind, f.value) for f in result.flows] == [
+    ('expense', D('1.00')),
+    ('income', D('0.33')),
+    ('expense', D('1.00')),
+  ]
+  assert written_down(result) == {'X': D('1.67')}
+  assert not [row for row in result.journal if row.account == 'rounding']
+
+
 @pytest.mark.parametrize(
   ('bad', 'code'),
   [
@@ -885,8 +905,9 @@ def test_random_histories(
     assert not {'cost_identity', 'unbalanced'} & set(codes(rounded))
     for row in rounded.valued_holdings:
       assert row.before - row.change == row.written_down >= 0
-    left = sum(written_down(rounded).values(), D(0))
-    assert abs(line(rounded) + left) <= D('0.01') * 8
+    left = written_down(rounded)
+    for asset in {f.asset for f in rounded.flows if f.label == 'write_down'}:
+      assert line(rounded, asset=asset) + left.get(asset, D(0)) == 0, (seed, asset)
   assert Watched.seen > 1000
 
 
